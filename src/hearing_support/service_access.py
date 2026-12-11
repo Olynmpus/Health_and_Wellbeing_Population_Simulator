@@ -1,3 +1,4 @@
+
 """Records an individual's access to hearing-care services."""
 
 from dataclasses import dataclass
@@ -64,6 +65,8 @@ class ServiceAccess:
     attendance_status: str = "unknown"
     waiting_time_days: Optional[int] = None
     evidence_status: str = "unknown"
+    demand_id: Optional[str] = None
+    request_month: Optional[int] = None
 
     def validate(self):
         if not isinstance(self.agent_id, str) or not self.agent_id.strip():
@@ -99,6 +102,25 @@ class ServiceAccess:
                 f"Invalid evidence status: {self.evidence_status}"
             )
 
+        if self.demand_id is not None:
+            if (
+                not isinstance(self.demand_id, str)
+                or not self.demand_id.strip()
+            ):
+                raise ValueError(
+                    "demand_id must be a non-empty string or None."
+                )
+
+        if self.request_month is not None:
+            if (
+                isinstance(self.request_month, bool)
+                or not isinstance(self.request_month, int)
+                or self.request_month < 0
+            ):
+                raise ValueError(
+                    "request_month must be a non-negative integer or None."
+                )
+
         if self.waiting_time_days is not None:
             if (
                 isinstance(self.waiting_time_days, bool)
@@ -123,4 +145,6 @@ class ServiceAccess:
             "attendance_status": self.attendance_status,
             "waiting_time_days": self.waiting_time_days,
             "evidence_status": self.evidence_status,
+            "demand_id": self.demand_id,
+            "request_month": self.request_month,
         }

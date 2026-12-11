@@ -3,11 +3,13 @@ import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-
+from src.hearing_support.service_access import ServiceAccess
 from src.hearing_support.support_use import SupportUse
+from src.agents.agent import Agent
 from src.simulation.population_experiment import (
     RELATIONSHIP_FREQUENCY_RANGES,
     create_household_relationships,
+    generate_service_demands,
     run_population_experiment,
     run_population_experiment_repetitions,
     summarise_population_experiment_repetitions,
@@ -101,6 +103,156 @@ class TestHearingAidUseCalibration(unittest.TestCase):
         )
 
 
+class DemandTestRecord:
+    def __init__(self, agent_id, geography="regional"):
+        self.agent_id = agent_id
+        self.agent = SimpleNamespace(
+            profile=SimpleNamespace(
+                age_group="working_age_adult",
+                geography=geography,
+            )
+        )
+        self.service_demands = []
+
+    def add_service_demand(self, demand):
+        self.service_demands.append(demand)
+
+
+class TestServiceDemandGeneration(unittest.TestCase):
+
+    def make_config(self, duration, probability=1.0):
+        return {
+            "simulation": {
+                "duration_months": duration,
+                "random_seed": 42,
+            },
+            "demand": {
+                "annual_request_probability": probability,
+                "service_type": "audiology_assessment",
+                "target_age_group": "working_age_adult",
+                "target_geography": "regional",
+                "request_source": "individual_request",
+                "evidence_status": "simulation_assumption",
+            },
+        }
+
+    def test_regional_demand_generates_one_request_per_year(self):
+        records = [
+            DemandTestRecord("AGENT-001"),
+        ]
+
+        generate_service_demands(
+            self.make_config(36),
+            records,
+        )
+
+        demands = records[0].service_demands
+
+        self.assertEqual(len(demands), 3)
+
+        self.assertEqual(
+            [d.request_month // 12 for d in demands],
+            [0, 1, 2],
+        )
+
+        self.assertTrue(
+            all(0 <= d.request_month < 36 for d in demands)
+        )
+
+    def test_remote_demand_repeats_quarterly_outreach(self):
+        records = [
+            DemandTestRecord(
+                "AGENT-REMOTE",
+                geography="remote_very_remote",
+            ),
+        ]
+
+        intervention = SimpleNamespace(
+            target_geographies=["remote_very_remote"]
+        )
+
+        generate_service_demands(
+            self.make_config(36),
+            records,
+            intervention=intervention,
+        )
+
+        demands = records[0].service_demands
+
+        self.assertEqual(len(demands), 3)
+
+        for demand in demands:
+            self.assertIn(
+                demand.request_month % 12,
+                (0, 3, 6, 9),
+            )
+
+    def test_first_year_is_unchanged_by_longer_duration(self):
+        first_year_records = [
+            DemandTestRecord(f"AGENT-{i:04d}")
+            for i in range(1000)
+        ]
+
+        longer_records = [
+            DemandTestRecord(f"AGENT-{i:04d}")
+            for i in range(1000)
+        ]
+
+        generate_service_demands(
+            self.make_config(12, 0.07),
+            first_year_records,
+        )
+
+        generate_service_demands(
+            self.make_config(24, 0.07),
+            longer_records,
+        )
+
+        first_year = [
+            (r.agent_id, d.request_month, d.demand_id)
+            for r in first_year_records
+            for d in r.service_demands
+        ]
+
+        extended_first_year = [
+            (r.agent_id, d.request_month, d.demand_id)
+            for r in longer_records
+            for d in r.service_demands
+            if d.request_month < 12
+        ]
+
+        self.assertEqual(first_year, extended_first_year)
+
+    def test_generation_is_reproducible(self):
+        first = [
+            DemandTestRecord(f"AGENT-{i:04d}")
+            for i in range(1000)
+        ]
+
+        second = [
+            DemandTestRecord(f"AGENT-{i:04d}")
+            for i in range(1000)
+        ]
+
+        config = self.make_config(36, 0.07)
+
+        generate_service_demands(config, first)
+        generate_service_demands(config, second)
+
+        self.assertEqual(
+            [
+                (r.agent_id, d.to_dict())
+                for r in first
+                for d in r.service_demands
+            ],
+            [
+                (r.agent_id, d.to_dict())
+                for r in second
+                for d in r.service_demands
+            ],
+        )
+
+
 class TestPopulationExperiment(unittest.TestCase):
 
     def setUp(self):
@@ -128,6 +280,279 @@ class TestPopulationExperiment(unittest.TestCase):
             self.test_config_path,
             PROJECT_ROOT / "config" / "population_baseline.synthetic.json",
         )
+
+    def test_remote_demands_are_allocated_in_each_year(self):
+        with self.test_config_path.open(encoding="utf-8") as file:
+            config = json.load(file)
+
+        config["simulation"]["duration_months"] = 36
+        config["demand"]["annual_request_probability"] = 1.0
+        config["demand"]["target_geography"] = "remote_very_remote"
+        config["access"]["mobile_outreach_enabled"] = True
+
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".json",
+            prefix=".test_remote_multiyear_",
+            dir=PROJECT_ROOT / "config",
+            encoding="utf-8",
+            delete=False,
+        ) as file:
+            json.dump(config, file, indent=4)
+            remote_config_path = Path(file.name)
+
+        try:
+            experiment = run_population_experiment(
+                remote_config_path,
+                PROJECT_ROOT / "config" / "population_baseline.synthetic.json",
+                PROJECT_ROOT / "config" / "interventions" / "mobile_hearing_outreach.json",
+                random_seed_override=42,
+                population_size_override=1000,
+            )
+
+            remote_records = [
+                record
+                for record in experiment.support_records
+                if record.agent.profile.geography == "remote_very_remote"
+            ]
+
+            demands = [
+                demand
+                for record in remote_records
+                for demand in record.service_demands
+            ]
+
+            allocations = [
+                allocation
+                for record in remote_records
+                for allocation in record.service_allocations
+            ]
+
+            allocation_lookup = {
+                allocation.demand_id: allocation
+                for allocation in allocations
+            }
+
+            self.assertTrue(demands)
+
+            self.assertEqual(
+                len(demands),
+                len(allocations),
+            )
+
+            for demand in demands:
+                self.assertIn(demand.demand_id, allocation_lookup)
+                self.assertIn(
+                    demand.request_month % 12,
+                    (0, 3, 6, 9),
+                )
+
+            for year in range(3):
+                year_demands = [
+                    demand
+                    for demand in demands
+                    if year * 12 <= demand.request_month < (year + 1) * 12
+                ]
+
+                self.assertTrue(
+                    year_demands,
+                    f"No remote demands generated in year {year + 1}.",
+                )
+
+                self.assertTrue(
+                    all(
+                        allocation_lookup[demand.demand_id].allocation_status
+                        in {"allocated", "unallocated"}
+                        for demand in year_demands
+                    )
+                )
+
+        finally:
+            remote_config_path.unlink(missing_ok=True)
+
+    def test_summary_reports_service_access_outcomes(self):
+        first, second = self.experiment.support_records[:2]
+        baseline = self.experiment.summary()["service_access"]
+
+        first.add_service_access(
+            ServiceAccess(
+                agent_id=first.agent_id,
+                service_type="audiology_assessment",
+                availability_status="available",
+                appointment_status="scheduled",
+                attendance_status="attended",
+                evidence_status="simulation_assumption",
+                demand_id="DEMAND-001",
+                request_month=0,
+            )
+        )
+
+        second.add_service_access(
+            ServiceAccess(
+                agent_id=second.agent_id,
+                service_type="audiology_assessment",
+                availability_status="unavailable",
+                appointment_status="not_available",
+                attendance_status="not_yet_due",
+                evidence_status="simulation_assumption",
+                demand_id="DEMAND-002",
+                request_month=1,
+            )
+        )
+
+        access = self.experiment.summary()["service_access"]
+
+        self.assertEqual(
+            access["total_records"],
+            baseline["total_records"] + 2,
+        )
+
+        for category, additions in {
+            "availability": ["available", "unavailable"],
+            "appointments": ["scheduled", "not_available"],
+            "attendance": ["attended", "not_yet_due"],
+        }.items():
+            expected = dict(baseline[category])
+
+            for value in additions:
+                expected[value] = expected.get(value, 0) + 1
+
+            self.assertEqual(access[category], expected)
+
+    def test_monthly_capacity_handles_excess_demand_reproducibly(self):
+        with self.test_config_path.open(encoding="utf-8") as file:
+            config = json.load(file)
+
+        config["demand"]["annual_request_probability"] = 1.0
+
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".json",
+            prefix=".test_capacity_stress_",
+            dir=PROJECT_ROOT / "config",
+            encoding="utf-8",
+            delete=False,
+        ) as file:
+            json.dump(config, file, indent=4)
+            stress_config_path = Path(file.name)
+
+        try:
+            distribution = (
+                PROJECT_ROOT / "config" / "population_australia_2025.json"
+            )
+
+            first = run_population_experiment(
+                stress_config_path,
+                distribution,
+                random_seed_override=42,
+                population_size_override=1000,
+            )
+
+            second = run_population_experiment(
+                stress_config_path,
+                distribution,
+                random_seed_override=42,
+                population_size_override=1000,
+            )
+
+            self.assertEqual(first.summary(), second.summary())
+
+            records = first.support_records
+
+            demands = [
+                demand
+                for record in records
+                for demand in record.service_demands
+            ]
+
+            allocations = [
+                allocation
+                for record in records
+                for allocation in record.service_allocations
+            ]
+
+            deliveries = [
+                delivery
+                for record in records
+                for delivery in record.service_deliveries
+            ]
+
+            allocation_lookup = {
+                allocation.demand_id: allocation
+                for allocation in allocations
+            }
+
+            planned_capacity = (
+                first.planned_schedule.planned_appointments_per_month
+            )
+
+            self.assertEqual(len(demands), len(allocations))
+            self.assertGreater(len(demands), planned_capacity * 12)
+
+            allocated = [
+                item for item in allocations
+                if item.allocation_status == "allocated"
+            ]
+
+            unallocated = [
+                item for item in allocations
+                if item.allocation_status == "unallocated"
+            ]
+
+            self.assertEqual(
+                len(allocated) + len(unallocated),
+                len(demands),
+            )
+
+            self.assertGreater(len(unallocated), 0)
+
+            self.assertTrue(
+                all(
+                    item.reason == "planned_appointment_capacity_exhausted"
+                    for item in unallocated
+                )
+            )
+
+            self.assertEqual(len(deliveries), len(allocated))
+
+            for delivery in deliveries:
+                self.assertIn(delivery.demand_id, allocation_lookup)
+                self.assertEqual(
+                    allocation_lookup[delivery.demand_id].allocation_status,
+                    "allocated",
+                )
+
+            for month in range(12):
+                monthly_demands = [
+                    demand for demand in demands
+                    if demand.request_month == month
+                ]
+
+                monthly_allocated = sum(
+                    allocation_lookup[demand.demand_id].allocation_status
+                    == "allocated"
+                    for demand in monthly_demands
+                )
+
+                self.assertLessEqual(
+                    monthly_allocated,
+                    planned_capacity,
+                    f"Monthly capacity exceeded in month {month + 1}.",
+                )
+
+                self.assertEqual(
+                    monthly_allocated
+                    + sum(
+                        allocation_lookup[demand.demand_id].allocation_status
+                        == "unallocated"
+                        for demand in monthly_demands
+                    ),
+                    len(monthly_demands),
+                )
+
+        finally:
+            stress_config_path.unlink(missing_ok=True)
+
 
     def test_repeated_runs_use_sequential_seeds(self):
         runs = run_population_experiment_repetitions(

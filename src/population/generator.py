@@ -59,6 +59,98 @@ def _validate_weights(name, categories, weights):
 
     return values
 
+def _sample_individual_characteristics(config, population_size, seed):
+    """Sample individual characteristics using explicit assumptions."""
+
+    characteristic_names = (
+        "extraversion",
+        "agreeableness",
+        "conscientiousness",
+        "emotional_stability",
+        "openness_to_experience",
+        "personal_agency",
+    )
+
+    if config is None:
+        return {
+            name: [0.5] * population_size
+            for name in characteristic_names
+        }
+
+    if not isinstance(config, dict):
+        raise ValueError(
+            "Individual characteristics configuration must be an object."
+        )
+
+    if config.get("evidence_status") != "simulation_assumption":
+        raise ValueError(
+            "Individual characteristics must be labelled "
+            "simulation_assumption."
+        )
+
+    if config.get("distribution") != "beta":
+        raise ValueError(
+            "Individual characteristics distribution must be 'beta'."
+        )
+
+    if config.get("independence_assumption") is not True:
+        raise ValueError(
+            "Individual characteristics must explicitly declare "
+            "the independence assumption."
+        )
+
+    distributions = config.get("characteristics")
+
+    if (
+        not isinstance(distributions, dict)
+        or set(distributions) != set(characteristic_names)
+    ):
+        raise ValueError(
+            "Individual characteristics must define exactly: "
+            + ", ".join(characteristic_names)
+        )
+
+    # Separate stream: personality draws cannot change existing
+    # population sampling or household assignment.
+    rng = random.Random(None if seed is None else seed + 2)
+
+    sampled = {
+        name: [] for name in characteristic_names
+    }
+
+    for name in characteristic_names:
+        parameters = distributions[name]
+
+        if not isinstance(parameters, dict):
+            raise ValueError(
+                f"Distribution parameters for {name} must be an object."
+            )
+
+        alpha = parameters.get("alpha")
+        beta = parameters.get("beta")
+
+        for parameter_name, value in (
+            ("alpha", alpha),
+            ("beta", beta),
+        ):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value <= 0
+            ):
+                raise ValueError(
+                    f"{name}.{parameter_name} must be a finite "
+                    "positive number."
+                )
+
+        sampled[name] = [
+            rng.betavariate(alpha, beta)
+            for _ in range(population_size)
+        ]
+
+    return sampled
+
 def _assign_households(agents, household_config, seed):
     """Assign agents to synthetic households using explicit assumptions."""
 
@@ -222,6 +314,11 @@ def generate_population(
         )
 
     rng = random.Random(seed)
+    sampled_characteristics = _sample_individual_characteristics(
+        distribution_config.get("individual_characteristics"),
+        population_size,
+        seed,
+    )
 
     age_year_weights = weights_config.get("age_years")
     if age_year_weights is not None:
@@ -383,6 +480,12 @@ def generate_population(
             onset_type=sampled_values["onset_types"][index],
             progression_type=sampled_values["progression_types"][index],
             communication_profile=AgentCommunicationProfile(),
+            extraversion=sampled_characteristics["extraversion"][index],
+            agreeableness=sampled_characteristics["agreeableness"][index],
+            conscientiousness=sampled_characteristics["conscientiousness"][index],
+            emotional_stability=sampled_characteristics["emotional_stability"][index],
+            openness_to_experience=sampled_characteristics["openness_to_experience"][index],
+            personal_agency=sampled_characteristics["personal_agency"][index],
         )
 
         agent = Agent(

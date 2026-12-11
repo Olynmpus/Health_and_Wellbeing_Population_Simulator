@@ -5,6 +5,10 @@ from datetime import datetime, timedelta
 from src.agents.memory_store import MemoryStore
 from src.simulation.event_model import SimulationEvent
 from src.behaviour.decision_model import choose_action
+from src.behaviour.experience_model import (
+    apply_experience,
+    apply_assessed_experience,
+)
 from src.behaviour.llm_interpreter import (
     generate_message,
     interpret_recipient_message,
@@ -19,6 +23,27 @@ from src.behaviour.communication_assessment import (
     assess_acoustic_conditions,
     assess_visual_support,
 )
+
+def _comprehension_outcome(interpretation):
+    """Map tentative recipient interpretation to a communication outcome."""
+
+    if (
+        interpretation is None
+        or getattr(interpretation, "status", None) != "interpreted"
+    ):
+        return "not_assessed"
+
+    outcomes = {
+        "understood": "understood",
+        "partially_understood": "partially_understood",
+        "misunderstood": "misunderstood",
+    }
+
+    return outcomes.get(
+        getattr(interpretation, "comprehension_assessment", None),
+        "not_assessed",
+    )
+
 
 class EventDrivenSimulation:
     """Run a reproducible, event-driven simulation using a population."""
@@ -53,6 +78,8 @@ class EventDrivenSimulation:
         self.events = []
         self.next_event_id = 1
         self.memory = MemoryStore(memory_path)
+        self.memory_retrieval_audits = {}
+        self.context_selection_audits = {}
         self.opportunity_schedule = {}
         self.schedule_initialised = False
 
@@ -322,48 +349,91 @@ class EventDrivenSimulation:
         other_agent_id,
         relationship,
         interaction_context=None,
+        memory_limit=5,
     ):
         """Build private context for one agent's interaction perspective."""
 
         agent = self.agents[agent_id]
         other_agent = self.agents[other_agent_id]
-        relationship_context = None
-        return {
+        relationship_context = (
+            {
+                "relationship_type": relationship.relationship_type,
+                "trust": relationship.trust,
+                "perceived_support": relationship.perceived_support,
+                "interactions_per_month": (
+                    relationship.interactions_per_month
+                ),
+                "status": relationship.status,
+            }
+            if relationship is not None
+            else None
+        )
+
+        memory_retrieval = self.memory.retrieve_relevant_history(
+            agent_id=agent_id,
+            other_agent_id=other_agent_id,
+            interaction_context=interaction_context,
+            current_time=self.current_time,
+            limit=memory_limit,
+        )
+
+        self.memory_retrieval_audits[agent_id] = (
+            memory_retrieval["audit"]
+        )
+        profile = agent.profile
+        state = agent.state
+
+        available_context = {
+            "stable_profile": {
+                "age_group": profile.age_group,
+                "hearing_profile": profile.hearing_profile,
+                "auditory_functional_status": (
+                    profile.auditory_functional_status
+                ),
+                "geography": profile.geography,
+                "role": profile.role,
+                "communication_profile": (
+                    profile.communication_profile.to_dict()
+                ),
+                "individual_characteristics": {
+                    "extraversion": getattr(profile, "extraversion", 0.5),
+                    "agreeableness": getattr(profile, "agreeableness", 0.5),
+                    "conscientiousness": getattr(
+                        profile, "conscientiousness", 0.5
+                    ),
+                    "emotional_stability": getattr(
+                        profile, "emotional_stability", 0.5
+                    ),
+                    "openness_to_experience": getattr(
+                        profile, "openness_to_experience", 0.5
+                    ),
+                    "personal_agency": getattr(
+                        profile, "personal_agency", 0.5
+                    ),
+                },
+            },
+            "current_state": {
+                "communication_confidence": state.communication_confidence,
+                "trust_in_services": state.trust_in_services,
+                "perceived_support": state.perceived_support,
+                "help_seeking_intention": state.help_seeking_intention,
+                "social_participation": state.social_participation,
+                "perceived_loneliness": state.perceived_loneliness,
+                "frustration": state.frustration,
+            },
+            "relationship": relationship_context,
+            "situational_context": interaction_context,
+            "episodic_memory": memory_retrieval["events"],
+        }
+        context = {
             "agent": {
                 "agent_id": agent.agent_id,
-                "profile": {
-                    "age_group": agent.profile.age_group,
-                    "hearing_profile": agent.profile.hearing_profile,
-                    "auditory_functional_status": (
-                        agent.profile.auditory_functional_status
-                    ),
-                    "geography": agent.profile.geography,
-                    "role": agent.profile.role,
-                    "communication_profile": (
-                        agent.profile.communication_profile.to_dict()
-                    ),
-                },
-                "state": {
-                    "communication_confidence": (
-                        agent.state.communication_confidence
-                    ),
-                    "trust_in_services": agent.state.trust_in_services,
-                    "perceived_support": agent.state.perceived_support,
-                    "help_seeking_intention": (
-                        agent.state.help_seeking_intention
-                    ),
-                    "social_participation": (
-                        agent.state.social_participation
-                    ),
-                    "perceived_loneliness": (
-                        agent.state.perceived_loneliness
-                    ),
-                    "frustration": agent.state.frustration,
-                },
+                "profile": available_context["stable_profile"],
+                "state": available_context["current_state"],
                 "recent_communication_demand": (
                     self.assess_recent_communication_demand(agent_id)
                 ),
-                "recent_history": self.memory.get_history(agent_id)[-3:],
+                "recent_history": memory_retrieval["events"],
             },
             "other_participant": {
                 "agent_id": other_agent.agent_id,
@@ -373,6 +443,54 @@ class EventDrivenSimulation:
             "interaction_context": interaction_context,
             "simulation_time": self.current_time.isoformat(),
         }
+
+        actual_context = {
+            "stable_profile": context["agent"]["profile"],
+            "current_state": {
+                **context["agent"]["state"],
+                "recent_communication_demand": (
+                    context["agent"]["recent_communication_demand"]
+                ),
+            },
+            "relationship": context["relationship"],
+            "situational_context": context["interaction_context"],
+            "episodic_memory": context["agent"]["recent_history"],
+            "other_participant": context["other_participant"],
+        }
+
+        self.context_selection_audits[agent_id] = {
+            "selection_method": "complete_available_context",
+            "selection_version": 1,
+            "agent_id": agent_id,
+            "other_agent_id": other_agent_id,
+            "available_categories": [
+                category
+                for category, value in actual_context.items()
+                if value is not None
+            ],
+            "unavailable_categories": [
+                category
+                for category, value in actual_context.items()
+                if value is None
+            ],
+            "included_fields": {
+                category: (
+                    list(value.keys())
+                    if isinstance(value, dict)
+                    else "included"
+                )
+                for category, value in actual_context.items()
+                if value is not None
+            },
+            "memory_count": len(memory_retrieval["events"]),
+            "memory_limit": memory_limit,
+            "selection_reason": (
+                "All currently available context retained; "
+                "no unvalidated relevance filtering applied."
+            ),
+        }
+
+        return context
 
     def build_recipient_interpretation_context(
         self,
@@ -392,10 +510,38 @@ class EventDrivenSimulation:
         agent_context = context.get("agent", {})
         profile = agent_context.get("profile", {})
 
+        excluded_fields = [
+            "age_group",
+            "hearing_profile",
+            "auditory_functional_status",
+        ]
+
         if isinstance(profile, dict):
-            profile.pop("age_group", None)
-            profile.pop("hearing_profile", None)
-            profile.pop("auditory_functional_status", None)
+            for field in excluded_fields:
+                profile.pop(field, None)
+
+        audit = self.context_selection_audits.get(agent_id)
+
+        if audit is not None:
+            audit["context_variant"] = "recipient_interpretation"
+
+            stable_profile = audit["included_fields"].get(
+                "stable_profile", []
+            )
+
+            audit["included_fields"]["stable_profile"] = [
+                field
+                for field in stable_profile
+                if field not in excluded_fields
+            ]
+
+            audit["excluded_fields"] = {
+                "stable_profile": [
+                    field
+                    for field in excluded_fields
+                    if field in stable_profile
+                ]
+            }
 
         return context
 
@@ -548,6 +694,10 @@ class EventDrivenSimulation:
             communication.listener_interpretation = (
                 interpreted.interpretation
             )
+
+        outcome = _comprehension_outcome(interpreted)
+        communication.initial_outcome = outcome
+        communication.final_outcome = outcome
 
         initiation_event.communication = communication
 
@@ -764,6 +914,11 @@ class EventDrivenSimulation:
             None,
         )
 
+        communication_context = initiation_event.decision_basis.get(
+            "recipient_interpretation",
+            {},
+        )
+
         decision = choose_action(
             agent=self.agents[speaker_id],
             available_actions=[
@@ -776,6 +931,7 @@ class EventDrivenSimulation:
             relationship=relationship,
             rng=self.rng,
             context="repair",
+            communication_context=communication_context,
         )
 
         event = SimulationEvent(
@@ -843,7 +999,7 @@ class EventDrivenSimulation:
 
         if repair_decision is None:
             repair_decision = self.make_repair_decision(initiation_event)
-            
+
         if repair_decision is None:
             return None
 
@@ -927,6 +1083,16 @@ class EventDrivenSimulation:
             environment=environment,
         )
 
+        repair_outcome = _comprehension_outcome(interpreted)
+
+        repair_communication.initial_outcome = repair_outcome
+        repair_communication.final_outcome = repair_outcome
+
+        # Preserve the original assessment and update only when
+        # the repair produces an assessable interpretation.
+        if repair_outcome != "not_assessed":
+            communication.final_outcome = repair_outcome
+
         event = SimulationEvent(
             event_id=f"EVENT-{self.next_event_id:06d}",
             timestamp=self.current_time,
@@ -961,7 +1127,7 @@ class EventDrivenSimulation:
         )
 
         return self.record_event(event)
-    
+
     def make_response_decision(self, initiation_event, incoming_event=None):
         """Let the current listener independently decide how to respond."""
 
@@ -1108,9 +1274,46 @@ class EventDrivenSimulation:
         decision = result["decision"]
 
         if decision["action"] != "continue_interaction":
-            return None
+            event = SimulationEvent(
+                event_id=f"EVENT-{self.next_event_id:06d}",
+                timestamp=self.current_time,
+                event_type="communication_response",
+                participants=[
+                    result["initiating_agent_id"],
+                    result["responding_agent_id"],
+                ],
+                initiating_agent_id=result["responding_agent_id"],
+                action=decision["action"],
+                decision_basis={
+                    "interaction_context": result["interaction_context"],
+                    "probabilities": decision["probabilities"],
+                    "factors": decision["decision_basis"],
+                    "message_generation": {
+                        "status": "not_attempted",
+                        "model": None,
+                        "error": None,
+                    },
+                    "recipient_interpretation": {
+                        "status": "not_attempted",
+                        "model": None,
+                        "comprehension_assessment": None,
+                        "error": None,
+                        "evidence_status": "not_applicable",
+                    },
+                },
+                description=(
+                    f"The recipient chose {decision['action']} "
+                    "rather than continuing the conversation."
+                ),
+                communication=None,
+            )
+
+            return self.record_event(event)
 
         communication_event = incoming_event or initiation_event
+        incoming_communication = getattr(
+            communication_event, "communication", None
+        )
 
         response = self.generate_response_message(
             result,
@@ -1146,6 +1349,10 @@ class EventDrivenSimulation:
             ),
             environment=environment,
         )
+
+        response_outcome = _comprehension_outcome(interpreted)
+        communication.initial_outcome = response_outcome
+        communication.final_outcome = response_outcome
 
         communication_assessment = {
             "acoustic_conditions": assess_acoustic_conditions(
@@ -1224,9 +1431,24 @@ class EventDrivenSimulation:
         if initial is None:
             return
 
+        initial_outcome = initial.initial_outcome
+
+        if initial_outcome in (
+            "misunderstood",
+            "partially_understood",
+        ):
+            communication_breakdown = "1"
+            understanding_difficulty = "1"
+        elif initial_outcome == "understood":
+            communication_breakdown = "0"
+            understanding_difficulty = "0"
+        else:
+            communication_breakdown = "not_established"
+            understanding_difficulty = "not_established"
+
         communication_event_metrics = {
-            "communication_breakdown": "not_established",
-            "understanding_difficulty": "not_established",
+            "communication_breakdown": communication_breakdown,
+            "understanding_difficulty": understanding_difficulty,
             "repetition_required": (
                 "1"
                 if repair_communication_event is not None
@@ -1256,6 +1478,7 @@ class EventDrivenSimulation:
             "missed_information": "not_established",
             "concentration_demand": "not_established",
         }
+
 
         initiator_id = initial.speaker_id
         recipient_id = initial.listener_id
@@ -1357,6 +1580,16 @@ class EventDrivenSimulation:
                 else {
                     "attempted": response_event is not None,
                     "occurred": False,
+                    "action": (
+                        getattr(response_event, "action", None)
+                        if response_event is not None
+                        else None
+                    ),
+                    "decision_basis": (
+                        getattr(response_event, "decision_basis", {}) or {}
+                        if response_event is not None
+                        else {}
+                    ),
                     "generation_status": (
                         response_generation.get("status", "unknown")
                         if response_event is not None
@@ -1377,6 +1610,12 @@ class EventDrivenSimulation:
                 "event_id": getattr(event, "event_id", None),
                 "event_type": getattr(event, "event_type", None),
                 "action": getattr(event, "action", None),
+                "initiating_agent_id": getattr(
+                    event, "initiating_agent_id", None
+                ),
+                "participants": list(
+                    getattr(event, "participants", []) or []
+                ),
                 "decision_basis": decision_basis,
                 "evidence_status": decision_basis.get(
                     "evidence_status"
@@ -1395,6 +1634,7 @@ class EventDrivenSimulation:
         )
 
         interaction_history = {
+            "response_decision": event_summary(response_event),
             "clarification_decision": event_summary(
                 clarification_event
             ),
@@ -1418,6 +1658,12 @@ class EventDrivenSimulation:
                     "comprehension_assessment": repair_interpretation.get(
                         "comprehension_assessment"
                     ),
+                    "initial_outcome": (
+                        repair_communication_event.communication.initial_outcome
+                    ),
+                    "final_outcome": (
+                        repair_communication_event.communication.final_outcome
+                    ),
                     "interpretation_evidence": repair_interpretation.get(
                         "evidence_status"
                     ),
@@ -1428,16 +1674,256 @@ class EventDrivenSimulation:
                 else None
             ),
         }
+        def assess_participant(participant_id, other_participant_id):
+            """Assess one participant using their own interaction context."""
+
+            participant_relationship = next(
+                (
+                    item
+                    for item in self.relationships
+                    if item.agent_id == participant_id
+                    and item.contact_id == other_participant_id
+                    and item.status == "active"
+                ),
+                None,
+            )
+
+            try:
+                participant_context = self.build_agent_context(
+                    participant_id,
+                    other_participant_id,
+                    participant_relationship,
+                    interaction_context,
+                )
+
+
+                # Keep decision records, but exclude internal decision
+                # probabilities and personality/state factors.
+                assessment_history = {}
+
+                for key in (
+                    "response_decision",
+                    "clarification_decision",
+                    "repair_decision",
+                ):
+                    event = interaction_history.get(key)
+                    assessment_history[key] = (
+                        {
+                            "event_id": event.get("event_id"),
+                            "event_type": event.get("event_type"),
+                            "action": event.get("action"),
+                            "evidence_status": event.get(
+                                "evidence_status"
+                            ),
+                        }
+                        if event is not None
+                        else None
+                    )
+
+                repair = interaction_history.get(
+                    "repair_communication"
+                )
+
+                assessment_history["repair_communication"] = (
+                    {
+                        key: repair.get(key)
+                        for key in (
+                            "event_id",
+                            "action",
+                            "speaker_id",
+                            "listener_id",
+                            "intended_message",
+                            "perceived_message",
+                            "interpretation",
+                            "interpretation_status",
+                            "comprehension_assessment",
+                            "initial_outcome",
+                            "final_outcome",
+                            "interpretation_evidence",
+                            "channel",
+                        )
+                    }
+                    if repair is not None
+                    else None
+                )
+
+                # Explicitly identify communications sent and received
+                # by the participant being assessed.
+                communications = [
+                    ("initiating_message", interaction["initiating_message"]),
+                    ("response", interaction["response"]),
+                ]
+
+                if repair is not None:
+                    communications.append(
+                        ("repair_communication", repair)
+                    )
+
+                sent_communications = []
+                received_communications = []
+
+                for communication_type, communication in communications:
+                    if not communication:
+                        continue
+
+                    speaker_id = communication.get("speaker_id")
+                    listener_id = communication.get("listener_id")
+
+                    if not speaker_id or not listener_id:
+                        continue
+
+                    evidence = {
+                        "type": communication_type,
+                        "speaker_id": speaker_id,
+                        "listener_id": listener_id,
+                        "intended_message": communication.get(
+                            "intended_message"
+                        ),
+                        "perceived_message": communication.get(
+                            "perceived_message"
+                        ),
+                        "interpretation": communication.get(
+                            "interpretation"
+                        ),
+                        "initial_outcome": communication.get(
+                            "initial_outcome"
+                        ),
+                        "final_outcome": communication.get(
+                            "final_outcome"
+                        ),
+                    }
+
+                    if speaker_id == participant_id:
+                        sent_communications.append(evidence)
+
+                    if listener_id == participant_id:
+                        received_communications.append(evidence)
+
+                participant_interaction = {
+                    **interaction,
+                    "interaction_history": assessment_history,
+                    "participant_perspective": {
+                        "participant_id": participant_id,
+                        "role": (
+                            "recipient"
+                            if participant_id == recipient_id
+                            else "initiator"
+                        ),
+                        "sent_communications": sent_communications,
+                        "received_communications": received_communications,
+                    },
+                }
+
+
+                result = assess_communication_experience(
+                    participant_id,
+                    participant_context,
+                    participant_interaction,
+                )
+
+                return {
+                    "assessment": result.assessment,
+                    "model": result.model,
+                    "status": result.status,
+                    "error": result.error,
+                }
+            except Exception as exc:
+                return {
+                    "assessment": None,
+                    "model": "not_available",
+                    "status": "failed",
+                    "error": str(exc),
+                }
+
         assessments = {
-            participant_id: {
-                "assessment": None,
-                "model": "not_run",
-                "status": "not_run",
-                "error": "assessment_deferred",
-            }
-            for participant_id in (recipient_id, initiator_id)
+            recipient_id: assess_participant(
+                recipient_id,
+                initiator_id,
+            ),
+            initiator_id: assess_participant(
+                initiator_id,
+                recipient_id,
+            ),
         }
 
+        def apply_communication_transition(
+            participant_id,
+            communication_outcome,
+        ):
+            """Apply a conservative, provisional communication experience."""
+
+            outcome_mapping = {
+                "understood": "communication_understood",
+                "partially_understood": (
+                    "communication_partially_understood"
+                ),
+                "misunderstood": "communication_misunderstood",
+            }
+
+            experience_outcome = outcome_mapping.get(
+                communication_outcome
+            )
+
+            transition = {
+                "experience_outcome": experience_outcome,
+                "communication_outcome": communication_outcome,
+                "evidence_source": (
+                    "simulated_communication_interpretation"
+                ),
+                "evidence_status": "simulation_assumption",
+                "transition_applied": False,
+                "state_changes": {},
+            }
+
+            if experience_outcome is None:
+                return transition
+
+            agent = self.agents.get(participant_id)
+
+            if agent is None:
+                transition["reason"] = "agent_not_found"
+                return transition
+
+            transition["state_changes"] = apply_experience(
+                agent.state,
+                experience_outcome,
+            )
+            transition["transition_applied"] = True
+
+            return transition
+
+        recipient_transition = apply_communication_transition(
+            recipient_id,
+            initial.final_outcome,
+        )
+
+        initiator_transition = apply_communication_transition(
+            initiator_id,
+            response.final_outcome if response is not None else None,
+        )
+
+        def apply_assessment_transition(participant_id):
+            agent = self.agents.get(participant_id)
+
+            if agent is None:
+                return {
+                    "transition_applied": False,
+                    "reason": "agent_not_found",
+                    "state_changes": {},
+                }
+
+            return apply_assessed_experience(
+                agent.state,
+                assessments[participant_id],
+            )
+
+        recipient_assessment_transition = (
+            apply_assessment_transition(recipient_id)
+        )
+
+        initiator_assessment_transition = (
+            apply_assessment_transition(initiator_id)
+        )
 
         # Record the original recipient's perspective.
         self.memory.record_event(
@@ -1464,6 +1950,8 @@ class EventDrivenSimulation:
                     "llm_interpretation_not_verified"
                 ),
                 "experience_assessment": assessments[recipient_id],
+                "experience_transition": recipient_transition,
+                "assessment_transition": recipient_assessment_transition,
                 "communication_event_metrics": (
                     communication_event_metrics
                 ),
@@ -1512,6 +2000,8 @@ class EventDrivenSimulation:
                     "simulation_recorded_events"
                 ),
                 "experience_assessment": assessments[initiator_id],
+                "experience_transition": initiator_transition,
+                "assessment_transition": initiator_assessment_transition,
             },
         )
 

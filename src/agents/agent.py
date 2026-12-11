@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import math
 from typing import Optional
 
 
@@ -130,6 +131,15 @@ class AgentProfile:
         default_factory=AgentCommunicationProfile
     )
 
+    # Normalised, relatively stable individual characteristics.
+    # These are continuous scores, not personality categories.
+    extraversion: float = 0.5
+    agreeableness: float = 0.5
+    conscientiousness: float = 0.5
+    emotional_stability: float = 0.5
+    openness_to_experience: float = 0.5
+    personal_agency: float = 0.5
+
     def validate(self, vocabulary=None):
         """Validate the agent profile."""
 
@@ -170,6 +180,27 @@ class AgentProfile:
                 "Invalid self_reported_hearing_status: "
                 f"{self.self_reported_hearing_status}"
             )
+
+        for name in (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        ):
+            value = getattr(self, name)
+
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or not 0.0 <= value <= 1.0
+            ):
+                raise ValueError(
+                    f"{name} must be a finite number between 0 and 1; "
+                    f"received {value!r}"
+                )
 
         self.communication_profile.validate(vocabulary)
         return True
@@ -249,6 +280,15 @@ class Agent:
             "role": self.profile.role,
             "onset_type": self.profile.onset_type,
             "progression_type": self.profile.progression_type,
+
+            "extraversion": self.profile.extraversion,
+            "agreeableness": self.profile.agreeableness,
+            "conscientiousness": self.profile.conscientiousness,
+            "emotional_stability": self.profile.emotional_stability,
+            "openness_to_experience": (
+                self.profile.openness_to_experience
+            ),
+            "personal_agency": self.profile.personal_agency,
 
             "communication_profile": (
                 self.profile.communication_profile.to_dict()

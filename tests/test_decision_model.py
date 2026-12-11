@@ -25,6 +25,112 @@ class TestDecisionModel(unittest.TestCase):
             relationship_type="friend",
         )
 
+    def test_understood_comprehension_prevents_clarification(self):
+        result = choose_action(
+            self.agent,
+            ["attempt_clarification", "do_nothing"],
+            context="clarification",
+            communication_context={
+                "comprehension_assessment": "understood",
+            },
+            rng=random.Random(42),
+        )
+
+        self.assertEqual(
+            result["probabilities"]["attempt_clarification"],
+            0.0,
+        )
+        self.assertEqual(
+            result["probabilities"]["do_nothing"],
+            1.0,
+        )
+        self.assertEqual(result["action"], "do_nothing")
+
+    def test_extraversion_influences_initiation_probability(self):
+        actions = ["initiate_conversation", "do_nothing"]
+
+        self.agent.profile.extraversion = 0.1
+        lower = choose_action(
+            self.agent, actions, context="initiation"
+        )
+
+        self.agent.profile.extraversion = 0.9
+        higher = choose_action(
+            self.agent, actions, context="initiation"
+        )
+
+        self.assertGreater(
+            higher["probabilities"]["initiate_conversation"],
+            lower["probabilities"]["initiate_conversation"],
+        )
+
+    def test_personal_agency_influences_initiation_probability(self):
+        actions = ["initiate_conversation", "do_nothing"]
+
+        self.agent.profile.personal_agency = 0.1
+        lower = choose_action(
+            self.agent, actions, context="initiation"
+        )
+
+        self.agent.profile.personal_agency = 0.9
+        higher = choose_action(
+            self.agent, actions, context="initiation"
+        )
+
+        self.assertGreater(
+            higher["probabilities"]["initiate_conversation"],
+            lower["probabilities"]["initiate_conversation"],
+        )
+
+    def test_personal_agency_influences_clarification_probability(self):
+        actions = ["attempt_clarification", "do_nothing"]
+
+        self.agent.profile.personal_agency = 0.1
+        lower = choose_action(
+            self.agent, actions, context="clarification"
+        )
+
+        self.agent.profile.personal_agency = 0.9
+        higher = choose_action(
+            self.agent, actions, context="clarification"
+        )
+
+        self.assertGreater(
+            higher["probabilities"]["attempt_clarification"],
+            lower["probabilities"]["attempt_clarification"],
+        )
+
+    def test_emotional_stability_modifies_frustration_effect_on_withdrawal(self):
+        actions = ["withdraw", "do_nothing"]
+        self.agent.state.frustration = 0.8
+
+        self.agent.profile.emotional_stability = 0.1
+        lower = choose_action(
+            self.agent, actions, context="response"
+        )
+
+        self.agent.profile.emotional_stability = 0.9
+        higher = choose_action(
+            self.agent, actions, context="response"
+        )
+
+        self.assertGreater(
+            lower["probabilities"]["withdraw"],
+            higher["probabilities"]["withdraw"],
+        )
+
+    def test_personality_values_are_included_in_decision_basis(self):
+        result = choose_action(
+            self.agent,
+            ["initiate_conversation", "do_nothing"],
+            context="initiation",
+        )
+
+        basis = result["decision_basis"]
+
+        self.assertEqual(basis["extraversion"], 0.5)
+        self.assertEqual(basis["personal_agency"], 0.5)
+        self.assertEqual(basis["emotional_stability"], 0.5)
     def test_comprehension_influences_clarification_decision(self):
         actions = ["attempt_clarification", "do_nothing"]
 
@@ -63,6 +169,159 @@ class TestDecisionModel(unittest.TestCase):
         self.assertEqual(
             unknown["probabilities"],
             baseline["probabilities"],
+        )
+
+    def test_misunderstanding_favours_rephrasing_over_repeating(self):
+        actions = [
+            "repeat_information",
+            "rephrase_information",
+            "provide_written_information",
+            "decline_repair",
+            "do_nothing",
+        ]
+
+        baseline = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+        )
+
+        misunderstood = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+            communication_context={
+                "comprehension_assessment": "misunderstood",
+            },
+        )
+
+        baseline_ratio = (
+            baseline["probabilities"]["rephrase_information"]
+            / baseline["probabilities"]["repeat_information"]
+        )
+        misunderstood_ratio = (
+            misunderstood["probabilities"]["rephrase_information"]
+            / misunderstood["probabilities"]["repeat_information"]
+        )
+
+        self.assertGreater(misunderstood_ratio, baseline_ratio)
+
+    def test_partial_understanding_increases_rephrasing_probability(self):
+        actions = [
+            "repeat_information",
+            "rephrase_information",
+            "provide_written_information",
+            "decline_repair",
+            "do_nothing",
+        ]
+
+        baseline = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+        )
+
+        partially_understood = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+            communication_context={
+                "comprehension_assessment": "partially_understood",
+            },
+        )
+
+        self.assertGreater(
+            partially_understood["probabilities"]["rephrase_information"],
+            baseline["probabilities"]["rephrase_information"],
+        )
+
+    def test_unknown_comprehension_does_not_bias_repair_decision(self):
+        actions = [
+            "repeat_information",
+            "rephrase_information",
+            "provide_written_information",
+            "decline_repair",
+            "do_nothing",
+        ]
+
+        baseline = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+        )
+
+        unknown = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+            communication_context={
+                "comprehension_assessment": "not_established",
+            },
+        )
+
+        self.assertEqual(
+            unknown["probabilities"],
+            baseline["probabilities"],
+        )
+
+    def test_missing_comprehension_context_remains_valid(self):
+        actions = [
+            "repeat_information",
+            "rephrase_information",
+            "provide_written_information",
+            "decline_repair",
+            "do_nothing",
+        ]
+
+        result = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+        )
+
+        self.assertIn(result["action"], actions)
+        self.assertAlmostEqual(
+            sum(result["probabilities"].values()),
+            1.0,
+        )
+
+    def test_repair_probabilities_sum_to_one_after_comprehension_adjustment(self):
+        actions = [
+            "repeat_information",
+            "rephrase_information",
+            "provide_written_information",
+            "decline_repair",
+            "do_nothing",
+        ]
+
+        result = choose_action(
+            self.agent,
+            actions,
+            self.relationship,
+            random.Random(42),
+            context="repair",
+            communication_context={
+                "comprehension_assessment": "misunderstood",
+            },
+        )
+
+        self.assertAlmostEqual(
+            sum(result["probabilities"].values()),
+            1.0,
         )
 
     def test_decision_is_reproducible_with_same_seed(self):

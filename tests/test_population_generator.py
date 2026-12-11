@@ -43,6 +43,137 @@ class TestPopulationGenerator(unittest.TestCase):
 
         self.assertEqual(len(identifiers), len(set(identifiers)))
 
+
+    def test_personality_characteristics_vary_between_agents(self):
+        agents = generate_population(
+            self.experiment,
+            self.distribution,
+        )
+
+        fields = (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        )
+
+        for field in fields:
+            values = [
+                getattr(agent.profile, field)
+                for agent in agents
+            ]
+
+            with self.subTest(characteristic=field):
+                self.assertGreater(len(set(values)), 1)
+                self.assertTrue(all(0.0 <= value <= 1.0 for value in values))
+
+    def test_personality_sampling_is_reproducible(self):
+        first = generate_population(
+            self.experiment,
+            self.distribution,
+        )
+        second = generate_population(
+            self.experiment,
+            self.distribution,
+        )
+
+        fields = (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        )
+
+        first_values = [
+            tuple(getattr(agent.profile, field) for field in fields)
+            for agent in first
+        ]
+        second_values = [
+            tuple(getattr(agent.profile, field) for field in fields)
+            for agent in second
+        ]
+
+        self.assertEqual(first_values, second_values)
+
+    def test_personality_sampling_does_not_change_existing_population_draws(self):
+        modified_distribution = json.loads(
+            json.dumps(self.distribution)
+        )
+
+        baseline = generate_population(
+            self.experiment,
+            self.distribution,
+        )
+
+        modified_distribution["individual_characteristics"][
+            "characteristics"
+        ]["extraversion"] = {"alpha": 5.0, "beta": 2.0}
+
+        modified = generate_population(
+            self.experiment,
+            modified_distribution,
+        )
+
+        for first, second in zip(baseline, modified):
+            self.assertEqual(
+                first.profile.age_years,
+                second.profile.age_years,
+            )
+            self.assertEqual(
+                first.profile.hearing_profile,
+                second.profile.hearing_profile,
+            )
+            self.assertEqual(
+                first.profile.geography,
+                second.profile.geography,
+            )
+            self.assertEqual(
+                first.profile.onset_type,
+                second.profile.onset_type,
+            )
+            self.assertEqual(
+                first.profile.progression_type,
+                second.profile.progression_type,
+            )
+
+    def test_invalid_personality_distribution_is_rejected(self):
+        distribution = json.loads(json.dumps(self.distribution))
+        distribution["individual_characteristics"]["characteristics"][
+            "extraversion"
+        ]["alpha"] = -1
+
+        with self.assertRaises(ValueError):
+            generate_population(self.experiment, distribution)
+
+    def test_missing_personality_distribution_uses_neutral_defaults(self):
+        distribution = json.loads(json.dumps(self.distribution))
+        del distribution["individual_characteristics"]
+
+        agents = generate_population(self.experiment, distribution)
+
+        characteristic_names = (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        )
+
+        self.assertEqual(len(agents), self.experiment["population"]["size"])
+
+        for agent in agents:
+            for name in characteristic_names:
+                with self.subTest(agent=agent.agent_id, characteristic=name):
+                    self.assertEqual(
+                        getattr(agent.profile, name),
+                        0.5,
+                    )
+
     def test_same_seed_produces_same_population(self):
         first = generate_population(
             self.experiment,

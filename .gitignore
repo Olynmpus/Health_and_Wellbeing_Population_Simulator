@@ -17,10 +17,8 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Generated databases
-outputs/*.db
-outputs/*.sqlite
-outputs/*.sqlite3
+# Generated experiment outputs, databases and logs
+/outputs/
 
 # Generated temporary files
 *.tmp
@@ -33,3 +31,9 @@ Thumbs.db
 # Backup and editor-generated files
 *.bak
 *.save
+
+# Local project backups
+/backups/
+
+# Local dashboard showcase backup
+/dashboard/app_showcase_backup.py

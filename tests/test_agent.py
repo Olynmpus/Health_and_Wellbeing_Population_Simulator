@@ -89,6 +89,99 @@ class TestAgent(unittest.TestCase):
         with self.assertRaises(ValueError):
             profile.validate(self.vocabulary)
 
+    def test_personality_and_agency_defaults(self):
+        profile = AgentProfile(
+            age_group="working_age_adult",
+            hearing_profile="normal",
+            geography="metropolitan",
+        )
+
+        fields = (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        )
+
+        for name in fields:
+            with self.subTest(characteristic=name):
+                self.assertEqual(getattr(profile, name), 0.5)
+
+        self.assertTrue(profile.validate(self.vocabulary))
+
+    def test_personality_and_agency_boundary_values_are_valid(self):
+        profile = AgentProfile(
+            age_group="working_age_adult",
+            hearing_profile="normal",
+            geography="metropolitan",
+            extraversion=0.0,
+            agreeableness=1.0,
+            conscientiousness=0.0,
+            emotional_stability=1.0,
+            openness_to_experience=0.0,
+            personal_agency=1.0,
+        )
+
+        self.assertTrue(profile.validate(self.vocabulary))
+
+    def test_invalid_personality_and_agency_values_are_rejected(self):
+        fields = (
+            "extraversion",
+            "agreeableness",
+            "conscientiousness",
+            "emotional_stability",
+            "openness_to_experience",
+            "personal_agency",
+        )
+
+        invalid_values = (
+            -0.1,
+            1.1,
+            "0.5",
+            True,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+        )
+
+        for name in fields:
+            for value in invalid_values:
+                with self.subTest(characteristic=name, value=value):
+                    profile = AgentProfile(
+                        age_group="working_age_adult",
+                        hearing_profile="normal",
+                        geography="metropolitan",
+                    )
+                    setattr(profile, name, value)
+
+                    with self.assertRaises(ValueError):
+                        profile.validate(self.vocabulary)
+
+    def test_agent_summary_includes_personality_and_agency(self):
+        profile = AgentProfile(
+            age_group="working_age_adult",
+            hearing_profile="normal",
+            geography="metropolitan",
+            extraversion=0.1,
+            agreeableness=0.2,
+            conscientiousness=0.3,
+            emotional_stability=0.4,
+            openness_to_experience=0.6,
+            personal_agency=0.7,
+        )
+        agent = Agent(agent_id="PERSON-003", profile=profile)
+
+        summary = agent.summary()
+
+        self.assertEqual(summary["extraversion"], 0.1)
+        self.assertEqual(summary["agreeableness"], 0.2)
+        self.assertEqual(summary["conscientiousness"], 0.3)
+        self.assertEqual(summary["emotional_stability"], 0.4)
+        self.assertEqual(summary["openness_to_experience"], 0.6)
+        self.assertEqual(summary["personal_agency"], 0.7)
+
     def test_invalid_state_is_rejected(self):
         state = AgentState(social_participation=1.5)
 

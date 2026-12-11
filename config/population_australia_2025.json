@@ -17,7 +17,8 @@
     "Geographical weights are read from the experiment configuration.",
     "Auditory functional status is sampled independently of audiometric profile.",
     "Measured hearing status and self-reported hearing status are independent, uncalibrated simulation assumptions.",
-    "Exact ages are sampled from ABS June 2025 single-year population counts; the 100+ category is represented as age 100."
+    "Exact ages are sampled from ABS June 2025 single-year population counts; the 100+ category is represented as age 100.",
+    "Individual characteristics are sampled independently using illustrative Beta(2,2) distributions; these are not empirical personality estimates."
   ],
   "weights": {
     "age_groups": {
@@ -241,5 +242,37 @@
       "This binary response is separate from the simulator's graded self_reported_hearing_status categories.",
       "A report of hearing loss without bilateral impairment above 25 dB HL is not necessarily a false positive; unilateral or other hearing difficulty may not be captured by this measurement."
     ]
+  },
+  "individual_characteristics": {
+    "evidence_status": "simulation_assumption",
+    "distribution": "beta",
+    "description": "Illustrative individual variation. These distributions are not empirical estimates of human personality.",
+    "independence_assumption": true,
+    "characteristics": {
+      "extraversion": {
+        "alpha": 2.0,
+        "beta": 2.0
+      },
+      "agreeableness": {
+        "alpha": 2.0,
+        "beta": 2.0
+      },
+      "conscientiousness": {
+        "alpha": 2.0,
+        "beta": 2.0
+      },
+      "emotional_stability": {
+        "alpha": 2.0,
+        "beta": 2.0
+      },
+      "openness_to_experience": {
+        "alpha": 2.0,
+        "beta": 2.0
+      },
+      "personal_agency": {
+        "alpha": 2.0,
+        "beta": 2.0
+      }
+    }
   }
 }

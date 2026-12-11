@@ -182,6 +182,8 @@ class TestEventDrivenSimulation(unittest.TestCase):
                     intended_message="Could you help me?",
                     perceived_message="Could you assist?",
                     listener_interpretation="They are asking for help.",
+                    initial_outcome="misunderstood",
+                    final_outcome="understood",
                 ),
             )
 
@@ -201,7 +203,9 @@ class TestEventDrivenSimulation(unittest.TestCase):
 
             mock_assess.side_effect = [
                 SimpleNamespace(
-                    assessment={"metrics": {"frustration": "not_established"}},
+                    assessment={
+                        "metrics": {"frustration": "not_established"}
+                    },
                     model="test-model",
                     status="assessed",
                     error=None,
@@ -218,13 +222,43 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 initiation,
                 response,
                 clarification_event=SimpleNamespace(
-                    action="attempt_clarification"
+                    action="attempt_clarification",
+                    event_type="clarification_decision",
+                    decision_basis={
+                        "probabilities": {"clarify": 0.8},
+                        "factors": {"personality": {"openness": 0.9}},
+                        "evidence_status": "simulation_assumption",
+                    },
                 ),
                 repair_decision_event=SimpleNamespace(
-                    action="rephrase_information"
+                    action="rephrase_information",
+                    event_type="repair_decision",
+                    decision_basis={
+                        "probabilities": {"repair": 0.7},
+                        "factors": {"frustration": 0.6},
+                        "evidence_status": "simulation_assumption",
+                    },
                 ),
                 repair_communication_event=SimpleNamespace(
-                    event_type="communication_repair"
+                    event_id="EVENT-000004",
+                    event_type="communication_repair",
+                    action="rephrase_information",
+                    communication=CommunicationEvent(
+                        speaker_id="PERSON-002",
+                        listener_id="PERSON-001",
+                        intended_message="Let me explain that again.",
+                        perceived_message="They are explaining again.",
+                        listener_interpretation="They are clarifying their message.",
+                        initial_outcome="partially_understood",
+                        final_outcome="understood",
+                    ),
+                    decision_basis={
+                        "recipient_interpretation": {
+                            "status": "successful",
+                            "evidence_status": "observed",
+                            "comprehension_assessment": "understood",
+                        }
+                    },
                 ),
             )
 
@@ -235,6 +269,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 "PERSON-001"
             )[0]
 
+            # Verify individual memory records.
             for record, perspective in (
                 (recipient_record, "recipient"),
                 (initiator_record, "initiator"),
@@ -254,21 +289,13 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 self.assertIn("repair_decision", history)
                 self.assertIn("repair_communication", history)
 
+            # Both participants retain the same interaction record.
             self.assertEqual(
                 recipient_record["additional_details"]["interaction"],
                 initiator_record["additional_details"]["interaction"],
             )
 
-            recipient_assessment = recipient_record[
-                "additional_details"
-            ]["experience_assessment"]
-
-            initiator_assessment = initiator_record[
-                "additional_details"
-            ]["experience_assessment"]
-
-            self.assertEqual(mock_assess.call_count, 0)
-
+            # Retrieve interaction-level communication metrics.
             recipient_metrics = recipient_record[
                 "additional_details"
             ]["communication_event_metrics"]
@@ -291,17 +318,132 @@ class TestEventDrivenSimulation(unittest.TestCase):
             )
             self.assertEqual(
                 recipient_metrics["communication_breakdown"],
-                "not_established",
+                "1",
+            )
+            self.assertEqual(
+                recipient_metrics["understanding_difficulty"],
+                "1",
             )
             self.assertEqual(
                 recipient_metrics,
                 initiator_metrics,
             )
-            for assessment in (recipient_assessment, initiator_assessment):
-                self.assertIsNone(assessment["assessment"])
-                self.assertEqual(assessment["model"], "not_run")
-                self.assertEqual(assessment["status"], "not_run")
-                self.assertEqual(assessment["error"], "assessment_deferred")
+
+            # Verify that each participant received a separate assessment.
+            recipient_assessment = recipient_record[
+                "additional_details"
+            ]["experience_assessment"]
+
+            initiator_assessment = initiator_record[
+                "additional_details"
+            ]["experience_assessment"]
+
+            self.assertEqual(mock_assess.call_count, 2)
+
+            # Inspect the actual payload supplied to each LLM assessment.
+            recipient_payload = mock_assess.call_args_list[0].args[2]
+            initiator_payload = mock_assess.call_args_list[1].args[2]
+
+            recipient_perspective = recipient_payload[
+                "participant_perspective"
+            ]
+            initiator_perspective = initiator_payload[
+                "participant_perspective"
+            ]
+
+            # Verify participant roles.
+            self.assertEqual(
+                recipient_perspective["role"], "recipient"
+            )
+            self.assertEqual(
+                initiator_perspective["role"], "initiator"
+            )
+
+            # Recipient receives the initial message and sends the response.
+            self.assertEqual(
+                [item["type"] for item in
+                 recipient_perspective["received_communications"]],
+                ["initiating_message"],
+            )
+            self.assertEqual(
+                [item["type"] for item in
+                 recipient_perspective["sent_communications"]],
+                ["response", "repair_communication"],
+            )
+
+            # Initiator sends the initial message and receives the response.
+            self.assertEqual(
+                [item["type"] for item in
+                 initiator_perspective["sent_communications"]],
+                ["initiating_message"],
+            )
+            self.assertEqual(
+                [item["type"] for item in
+                 initiator_perspective["received_communications"]],
+                ["response", "repair_communication"],
+            )
+
+            # Internal decision information must not reach the LLM.
+            for payload in (recipient_payload, initiator_payload):
+                history = payload["interaction_history"]
+
+                for key in (
+                    "response_decision",
+                    "clarification_decision",
+                    "repair_decision",
+                ):
+                    if history[key] is not None:
+                        self.assertNotIn(
+                            "decision_basis", history[key]
+                        )
+                        self.assertNotIn(
+                            "probabilities", history[key]
+                        )
+                        self.assertNotIn(
+                            "factors", history[key]
+                        )
+
+            # The original full history must remain in memory.
+            stored_history = recipient_record[
+                "additional_details"
+            ]["interaction_history"]
+
+            self.assertIn(
+                "probabilities",
+                stored_history["clarification_decision"]["decision_basis"],
+            )
+            self.assertIn(
+                "factors",
+                stored_history["repair_decision"]["decision_basis"],
+            )
+
+
+            self.assertEqual(
+                mock_assess.call_args_list[0].args[0],
+                "PERSON-002",
+            )
+            self.assertEqual(
+                mock_assess.call_args_list[1].args[0],
+                "PERSON-001",
+            )
+
+            self.assertEqual(
+                recipient_assessment["assessment"],
+                {"metrics": {"frustration": "not_established"}},
+            )
+            self.assertEqual(
+                recipient_assessment["status"],
+                "assessed",
+            )
+
+            self.assertEqual(
+                initiator_assessment["assessment"],
+                {"metrics": {"frustration": "0"}},
+            )
+            self.assertEqual(
+                initiator_assessment["status"],
+                "assessed",
+            )
 
 
     def test_persists_complete_repair_communication_history(self):
@@ -518,6 +660,91 @@ class TestEventDrivenSimulation(unittest.TestCase):
 
 
 
+    def test_persists_nonverbal_response_decision_in_both_memories(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            simulation = EventDrivenSimulation(
+                self.experiment,
+                start_time=datetime(2026, 1, 1),
+                memory_path=Path(temp_dir) / "memory.db",
+            )
+
+            initiation = SimulationEvent(
+                event_id="EVENT-000001",
+                timestamp=datetime(2026, 1, 1),
+                event_type="communication_initiation",
+                participants=["PERSON-001", "PERSON-002"],
+                initiating_agent_id="PERSON-001",
+                action="initiate_conversation",
+                communication=CommunicationEvent(
+                    speaker_id="PERSON-001",
+                    listener_id="PERSON-002",
+                    intended_message="Could you help me?",
+                    perceived_message="Could you assist?",
+                    listener_interpretation="They are asking for help.",
+                ),
+            )
+            response_decision = SimulationEvent(
+                event_id="EVENT-000002",
+                timestamp=datetime(2026, 1, 1),
+                event_type="communication_response",
+                participants=["PERSON-001", "PERSON-002"],
+                initiating_agent_id="PERSON-002",
+                action="do_nothing",
+                decision_basis={
+                    "probabilities": {
+                        "continue_interaction": 0.3,
+                        "withdraw": 0.2,
+                        "do_nothing": 0.5,
+                    },
+                    "factors": {"context": "response"},
+                    "message_generation": {
+                        "status": "not_attempted",
+                        "model": None,
+                        "error": None,
+                    },
+                },
+                communication=None,
+            )
+
+            simulation.record_interaction_memories(
+                initiation,
+                response_decision,
+            )
+
+            for participant_id in ("PERSON-001", "PERSON-002"):
+                record = simulation.memory.get_history(participant_id)[0]
+                details = record["additional_details"]
+                interaction = details["interaction"]
+                history = details["interaction_history"]
+
+                self.assertTrue(interaction["response"]["attempted"])
+                self.assertFalse(interaction["response"]["occurred"])
+                self.assertEqual(
+                    interaction["response"]["action"],
+                    "do_nothing",
+                )
+                self.assertEqual(
+                    interaction["response"]["decision_basis"]["probabilities"]["do_nothing"],
+                    0.5,
+                )
+                self.assertEqual(
+                    history["response_decision"]["event_id"],
+                    "EVENT-000002",
+                )
+                self.assertEqual(
+                    history["response_decision"]["action"],
+                    "do_nothing",
+                )
+                self.assertEqual(
+                    history["response_decision"]["initiating_agent_id"],
+                    "PERSON-002",
+                )
+                self.assertEqual(
+                    history["response_decision"]["participants"],
+                    ["PERSON-001", "PERSON-002"],
+                )
+
+
     def test_failed_response_generation_is_not_recorded_as_occurred(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             simulation = EventDrivenSimulation(
@@ -646,12 +873,14 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 "additional_details"
             ]["experience_assessment"]
 
-            self.assertEqual(mock_assess.call_count, 0)
-            for assessment in (recipient_assessment, initiator_assessment):
-                self.assertIsNone(assessment["assessment"])
-                self.assertEqual(assessment["model"], "not_run")
-                self.assertEqual(assessment["status"], "not_run")
-                self.assertEqual(assessment["error"], "assessment_deferred")
+            self.assertEqual(mock_assess.call_count, 2)
+
+            self.assertIsNone(recipient_assessment["assessment"])
+            self.assertEqual(recipient_assessment["status"], "failed")
+            self.assertIn("assessment failed", recipient_assessment["error"])
+
+            self.assertIsNotNone(initiator_assessment["assessment"])
+            self.assertEqual(initiator_assessment["status"], "assessed")
 
     def test_assesses_recent_communication_demand(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -915,8 +1144,11 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 speaker_id="PERSON-001",
                 listener_id="PERSON-002",
                 intended_message="Could you help me?",
-                perceived_message="Could you assist?",
-                listener_interpretation="The person is asking for help.",
+                perceived_message=None,
+                listener_interpretation=None,
+                clarification_requested=True,
+                initial_outcome="misunderstood",
+                final_outcome="misunderstood",
             ),
         )
 
@@ -1152,6 +1384,8 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 perceived_message=None,
                 listener_interpretation=None,
                 clarification_requested=True,
+                initial_outcome="misunderstood",
+                final_outcome="misunderstood",
             ),
         )
 
@@ -1177,6 +1411,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
             interpretation="The speaker is explaining again.",
             model="test-model",
             error=None,
+            comprehension_assessment="understood",
         )
 
         event = simulation.run_repair_event(initiation)
@@ -1196,6 +1431,109 @@ class TestEventDrivenSimulation(unittest.TestCase):
             "not_assessed",
         )
         self.assertIn(event, simulation.events)
+        self.assertEqual(
+            event.communication.initial_outcome,
+            "understood",
+        )
+        self.assertEqual(
+            event.communication.final_outcome,
+            "understood",
+        )
+        self.assertEqual(
+            initiation.communication.initial_outcome,
+            "misunderstood",
+        )
+        self.assertEqual(
+            initiation.communication.final_outcome,
+            "understood",
+        )
+
+    @patch(
+        "src.simulation.event_driven_simulation.interpret_recipient_message"
+    )
+    @patch.object(EventDrivenSimulation, "generate_repair_message")
+    @patch.object(EventDrivenSimulation, "generate_communication_environment")
+    def test_unassessed_repair_preserves_original_outcomes(
+        self,
+        mock_environment,
+        mock_generate,
+        mock_interpret,
+    ):
+        experiment = SimpleNamespace(
+            agents=[
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ],
+            relationships=[],
+            random_seed=42,
+        )
+        simulation = EventDrivenSimulation(experiment)
+
+        initiation = SimulationEvent(
+            event_id="EVENT-000001",
+            timestamp=simulation.current_time,
+            event_type="communication_initiation",
+            participants=["PERSON-001", "PERSON-002"],
+            initiating_agent_id="PERSON-001",
+            action="initiate_conversation",
+            communication=CommunicationEvent(
+                speaker_id="PERSON-001",
+                listener_id="PERSON-002",
+                intended_message="Could you help me?",
+                perceived_message=None,
+                listener_interpretation=None,
+                clarification_requested=True,
+                initial_outcome="misunderstood",
+                final_outcome="misunderstood",
+            ),
+        )
+
+        repair_decision = SimulationEvent(
+            event_id="EVENT-000002",
+            timestamp=simulation.current_time,
+            event_type="repair_decision",
+            participants=["PERSON-001", "PERSON-002"],
+            initiating_agent_id="PERSON-001",
+            action="rephrase_information",
+        )
+
+        mock_generate.return_value = SimpleNamespace(
+            text="Let me explain that another way.",
+            status="generated",
+            model="test-model",
+            error=None,
+        )
+        mock_environment.return_value = CommunicationEnvironment()
+        mock_interpret.return_value = SimpleNamespace(
+            status="failed",
+            perceived_message=None,
+            interpretation=None,
+            model="test-model",
+            error="Interpretation failed",
+        )
+
+        event = simulation.run_repair_event(
+            initiation,
+            repair_decision,
+        )
+
+        self.assertEqual(event.event_type, "communication_repair")
+        self.assertEqual(
+            event.communication.initial_outcome,
+            "not_assessed",
+        )
+        self.assertEqual(
+            event.communication.final_outcome,
+            "not_assessed",
+        )
+        self.assertEqual(
+            initiation.communication.initial_outcome,
+            "misunderstood",
+        )
+        self.assertEqual(
+            initiation.communication.final_outcome,
+            "misunderstood",
+        )
 
     def test_no_repair_decision_without_clarification(self):
         experiment = SimpleNamespace(
@@ -1396,11 +1734,11 @@ class TestEventDrivenSimulation(unittest.TestCase):
         )
         self.assertEqual(
             event.communication.initial_outcome,
-            "not_assessed",
+            "understood",
         )
         self.assertEqual(
             event.communication.final_outcome,
-            "not_assessed",
+            "understood",
         )
 
     def test_makes_initiation_decision_for_existing_relationship(self):
@@ -1946,7 +2284,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
         )
         self.assertEqual(
             event.communication.final_outcome,
-            "not_assessed",
+            "understood",
         )
         self.assertEqual(
             event.participants,
@@ -1956,7 +2294,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
         self.assertEqual(simulation.next_event_id, 2)
 
     @patch("src.simulation.event_driven_simulation.choose_action")
-    def test_does_not_record_event_when_recipient_does_nothing(
+    def test_records_event_when_recipient_does_nothing(
         self, mock_choose
     ):
         relationship = SocialRelationship(
@@ -1995,9 +2333,70 @@ class TestEventDrivenSimulation(unittest.TestCase):
 
         event = simulation.run_response_event(initiation)
 
-        self.assertIsNone(event)
-        self.assertEqual(len(simulation.events), 0)
-        self.assertEqual(simulation.next_event_id, 1)
+        self.assertIsNotNone(event)
+        self.assertEqual(event.event_type, "communication_response")
+        self.assertEqual(event.action, "do_nothing")
+        self.assertEqual(event.initiating_agent_id, "PERSON-002")
+        self.assertEqual(
+            event.participants,
+            ["PERSON-001", "PERSON-002"],
+        )
+        self.assertIsNone(event.communication)
+        self.assertEqual(len(simulation.events), 1)
+        self.assertEqual(simulation.next_event_id, 2)
+        self.assertEqual(
+            event.decision_basis["probabilities"]["do_nothing"],
+            0.5,
+        )
+        self.assertEqual(
+            event.decision_basis["message_generation"]["status"],
+            "not_attempted",
+        )
+
+    @patch("src.simulation.event_driven_simulation.choose_action")
+    def test_records_event_when_recipient_withdraws(self, mock_choose):
+        relationship = SocialRelationship(
+            "PERSON-001", "PERSON-002", "family"
+        )
+        experiment = SimpleNamespace(
+            agents=[
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ],
+            relationships=[relationship],
+            random_seed=42,
+        )
+        mock_choose.return_value = {
+            "action": "withdraw",
+            "probabilities": {
+                "continue_interaction": 0.3,
+                "withdraw": 0.5,
+                "do_nothing": 0.2,
+            },
+            "decision_basis": {"context": "response"},
+        }
+        simulation = EventDrivenSimulation(experiment)
+        initiation = SimulationEvent(
+            event_id="EVENT-000001",
+            timestamp=simulation.current_time,
+            event_type="communication_initiation",
+            participants=["PERSON-001", "PERSON-002"],
+            initiating_agent_id="PERSON-001",
+            action="initiate_conversation",
+        )
+
+        event = simulation.run_response_event(initiation)
+
+        self.assertIsNotNone(event)
+        self.assertEqual(event.event_type, "communication_response")
+        self.assertEqual(event.action, "withdraw")
+        self.assertIsNone(event.communication)
+        self.assertEqual(len(simulation.events), 1)
+        self.assertEqual(simulation.next_event_id, 2)
+        self.assertEqual(
+            event.decision_basis["probabilities"]["withdraw"],
+            0.5,
+        )
 
     @patch.object(EventDrivenSimulation, "run_initiation_event")
     def test_interaction_cycle_returns_empty_without_initiation(
@@ -2277,6 +2676,141 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 context["other_participant"]["agent_id"],
                 "PERSON-002",
             )
+            self.assertEqual(
+                simulation.memory_retrieval_audits["PERSON-001"][
+                    "candidate_count"
+                ],
+                0,
+            )
+            self.assertEqual(
+                simulation.memory_retrieval_audits["PERSON-001"][
+                    "selected_count"
+                ],
+                0,
+            )
+            self.assertEqual(
+                simulation.memory_retrieval_audits["PERSON-001"]["limit"],
+                5,
+            )
+            self.assertEqual(
+                context["agent"]["recent_history"],
+                [],
+            )
+            self.assertNotIn(
+                "memory_retrieval_audit",
+                context["agent"],
+            )
+
+    def test_audits_available_context_selection(self):
+        experiment = SimpleNamespace(
+            agents=[
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ],
+            relationships=[],
+            random_seed=42,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            simulation = EventDrivenSimulation(
+                experiment,
+                memory_path=Path(temp_dir) / "memory.db",
+            )
+
+            interaction_context = {
+                "setting": "community",
+                "purpose": "social_activity",
+            }
+
+            simulation.build_agent_context(
+                "PERSON-001",
+                "PERSON-002",
+                None,
+                interaction_context=interaction_context,
+            )
+
+            audit = simulation.context_selection_audits[
+                "PERSON-001"
+            ]
+
+            self.assertEqual(
+                audit["selection_method"],
+                "complete_available_context",
+            )
+            self.assertEqual(audit["selection_version"], 1)
+            self.assertIn("stable_profile", audit["available_categories"])
+            self.assertIn("current_state", audit["available_categories"])
+            self.assertIn(
+                "situational_context",
+                audit["available_categories"],
+            )
+            self.assertIn(
+                "episodic_memory",
+                audit["available_categories"],
+            )
+            self.assertIn(
+                "relationship",
+                audit["unavailable_categories"],
+            )
+            self.assertEqual(audit["memory_count"], 0)
+            self.assertEqual(audit["memory_limit"], 5)
+            self.assertNotIn(
+                "context_selection_audit",
+                simulation.build_agent_context(
+                    "PERSON-001",
+                    "PERSON-002",
+                    None,
+                ),
+            )
+
+    def test_audits_recipient_context_exclusions(self):
+        experiment = SimpleNamespace(
+            agents=[
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ],
+            relationships=[],
+            random_seed=42,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            simulation = EventDrivenSimulation(
+                experiment,
+                memory_path=Path(temp_dir) / "memory.db",
+            )
+
+            context = simulation.build_recipient_interpretation_context(
+                "PERSON-001",
+                "PERSON-002",
+                None,
+            )
+
+            profile = context["agent"]["profile"]
+            audit = simulation.context_selection_audits["PERSON-001"]
+
+            excluded_fields = [
+                "age_group",
+                "hearing_profile",
+                "auditory_functional_status",
+            ]
+
+            for field in excluded_fields:
+                self.assertNotIn(field, profile)
+
+            self.assertEqual(
+                audit["context_variant"],
+                "recipient_interpretation",
+            )
+            self.assertEqual(
+                audit["excluded_fields"]["stable_profile"],
+                excluded_fields,
+            )
+
+            for field in excluded_fields:
+                self.assertNotIn(
+                    field,
+                    audit["included_fields"]["stable_profile"],
+                )
 
     def test_initialises_one_scheduled_opportunity_per_relationship(self):
         relationships = [

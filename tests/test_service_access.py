@@ -119,3 +119,36 @@ def test_blank_agent_id_is_rejected():
 
     with pytest.raises(ValueError):
         access.validate()
+
+@pytest.mark.parametrize("month", [-1, 1.5, True, "2"])
+def test_rejects_invalid_request_month(month):
+    access = ServiceAccess(
+        agent_id="PERSON-001",
+        request_month=month,
+    )
+
+    with pytest.raises(ValueError, match="request_month"):
+        access.validate()
+
+
+def test_records_demand_id_and_request_month():
+    access = ServiceAccess(
+        agent_id="PERSON-001",
+        demand_id="DEMAND-001",
+        request_month=4,
+    )
+
+    result = access.to_dict()
+
+    assert result["demand_id"] == "DEMAND-001"
+    assert result["request_month"] == 4
+
+
+def test_rejects_blank_demand_id():
+    access = ServiceAccess(
+        agent_id="PERSON-001",
+        demand_id=" ",
+    )
+
+    with pytest.raises(ValueError, match="demand_id"):
+        access.validate()

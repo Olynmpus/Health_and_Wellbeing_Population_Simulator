@@ -65,8 +65,15 @@ def choose_action(
             )
 
     state = agent.state
+    profile = agent.profile
 
     confidence = state.communication_confidence
+    extraversion = getattr(profile, "extraversion", 0.5)
+    agreeableness = getattr(profile, "agreeableness", 0.5)
+    conscientiousness = getattr(profile, "conscientiousness", 0.5)
+    emotional_stability = getattr(profile, "emotional_stability", 0.5)
+    openness = getattr(profile, "openness_to_experience", 0.5)
+    personal_agency = getattr(profile, "personal_agency", 0.5)
     participation = state.social_participation
     help_intention = state.help_seeking_intention
     service_trust = state.trust_in_services
@@ -85,20 +92,25 @@ def choose_action(
             1.0 + 0.8 * confidence + 0.5 * participation
             + 0.4 * relationship_trust
             + 0.3 * relationship_support - 0.5 * frustration
+            + 0.4 * (extraversion - 0.5)
+            + 0.3 * (personal_agency - 0.5)
         ),
         "attempt_clarification": (
             1.0 + 0.7 * confidence
             + 0.4 * relationship_trust
+            + 0.2 * (conscientiousness - 0.5)
             + 0.4 * relationship_support - 0.3 * frustration
+            + 0.3 * (personal_agency - 0.5)
         ),
         "continue_interaction": (
             1.0 + 0.5 * confidence
+            + 0.2 * (agreeableness - 0.5)
             + 0.5 * relationship_trust
             + 0.5 * relationship_support - 0.4 * frustration
         ),
         "withdraw": (
             1.0 + 0.6 * (1.0 - confidence)
-            + 0.5 * frustration
+            + 0.5 * frustration * (1.5 - emotional_stability)
             + 0.4 * (1.0 - relationship_support)
         ),
         "avoid_interaction": (
@@ -115,6 +127,7 @@ def choose_action(
         ),
         "rephrase_information": (
             1.0 + 0.5 * relationship_support
+            + 0.2 * (openness - 0.5)
             + 0.3 * relationship_trust
         ),
         "provide_written_information": (
@@ -123,6 +136,7 @@ def choose_action(
         ),
         "decline_repair": (
             1.0 + 0.5 * frustration
+            - 0.15 * (agreeableness - 0.5)
             + 0.3 * (1.0 - relationship_support)
         ),
         "do_nothing": 1.0,
@@ -130,7 +144,7 @@ def choose_action(
 
     comprehension = None
 
-    if context in {"response", "clarification"} and communication_context:
+    if context in {"response", "clarification", "repair"} and communication_context:
         comprehension = communication_context.get(
             "comprehension_assessment"
         )
@@ -151,6 +165,15 @@ def choose_action(
             elif comprehension == "misunderstood":
                 weights["attempt_clarification"] += 0.3
 
+        elif context == "repair":
+            if comprehension == "misunderstood":
+                weights["rephrase_information"] += 0.3
+                weights["repeat_information"] -= 0.1
+
+            elif comprehension == "partially_understood":
+                weights["rephrase_information"] += 0.15
+
+
     unknown_actions = set(available_actions) - set(weights)
 
     if unknown_actions:
@@ -159,9 +182,24 @@ def choose_action(
         )
 
     selected_weights = {
-        action: max(0.05, weights[action])
+        action: (
+            0.0
+            if (
+                context == "clarification"
+                and comprehension == "understood"
+                and action == "attempt_clarification"
+            )
+            else max(0.05, weights[action])
+        )
         for action in available_actions
     }
+
+    total = sum(selected_weights.values())
+
+    if total <= 0:
+        raise ValueError(
+            "No positive-weight actions are available for this decision."
+        )
 
     total = sum(selected_weights.values())
 
@@ -183,6 +221,9 @@ def choose_action(
         "probabilities": probabilities,
         "decision_basis": {
             "context": context,
+            "extraversion": extraversion,
+            "personal_agency": personal_agency,
+            "emotional_stability": emotional_stability,
             "communication_confidence": confidence,
             "social_participation": participation,
             "help_seeking_intention": help_intention,
@@ -191,5 +232,8 @@ def choose_action(
             "relationship_trust": relationship_trust,
             "relationship_support": relationship_support,
             "comprehension_assessment": comprehension,
+            "agreeableness": agreeableness,
+            "conscientiousness": conscientiousness,
+            "openness_to_experience": openness,
         },
     }

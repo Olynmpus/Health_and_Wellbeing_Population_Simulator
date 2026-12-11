@@ -4,12 +4,11 @@ import json
 import subprocess
 import math
 from dataclasses import dataclass
-from pathlib import Path
-
-
-OLLAMA_EXECUTABLE = Path(
-    "/mnt/c/Users/geoge/AppData/Local/Programs/Ollama/ollama.exe"
-)
+import os
+import shutil
+import time
+import urllib.error
+import urllib.request
 
 DEFAULT_MODEL = "qwen3:1.7b"
 DEFAULT_TIMEOUT = 60
@@ -93,6 +92,19 @@ class CommunicationExperienceAssessmentResult:
     error: str | None = None
 
 
+def _resolve_ollama_executable():
+    """Find the local Ollama executable across supported environments."""
+
+    configured = os.environ.get("OLLAMA_EXECUTABLE")
+
+    if configured and configured.strip():
+        return configured.strip()
+
+    return (
+        shutil.which("ollama")
+        or shutil.which("ollama.exe")
+        or "ollama"
+    )
 
 def interpret_interaction(
     agent_id,
@@ -197,12 +209,21 @@ def interpret_interaction(
         "Do not invent events, diagnoses, services or resources. "
         "Do not force a positive or negative outcome. "
         "Do not guarantee any particular response. "
+        "Do not infer participation_disruption='no' merely because "
+        "no disruption was recorded. Use not_established unless "
+        "the interaction explicitly establishes that participation "
+        "was not disrupted. "
+        "Only assess goal_achievement when an explicit participant "
+        "goal is provided and there is evidence of its outcome. "
+        "Otherwise use not_established. "
+        "Do not treat the end of a recorded interaction cycle as "
+        "proof that the participant's communication goal was achieved. "
         f"Context: {context_json}"
     )
 
 
     command = [
-        str(OLLAMA_EXECUTABLE),
+        _resolve_ollama_executable(),
         "run",
         model,
         "--think=false",
@@ -230,7 +251,6 @@ def interpret_interaction(
             status="failed",
             error="timeout",
         )
-
     except FileNotFoundError:
         return InterpretationResult(
             text=None,
@@ -319,12 +339,73 @@ def generate_message(
             error="context_serialization_failed",
         )
 
+    # The simulation already marks response and repair contexts explicitly.
+    # Detect their purpose here so existing call sites and other files remain
+    # unchanged.
+    agent_context = interaction_context.get("agent", {})
+    agent_profile = agent_context.get("profile", {})
+    other_participant = interaction_context.get("other_participant", {})
+
+    agent_role = agent_profile.get("role", "unknown")
+    other_role = other_participant.get("role", "unknown")
+    if interaction_context.get("communication_repair"):
+        message_purpose = "repair"
+        purpose_instruction = (
+            "You are repairing or clarifying something you previously said. "
+            "Use the original message, the recipient's recorded interpretation "
+            "and the requested repair action. Follow that action: repeat the "
+            "information faithfully, rephrase it while preserving its meaning, "
+            "or provide it in written form. Do not restart the conversation "
+            "or introduce unrelated information."
+        )
+    elif interaction_context.get("incoming_communication"):
+        message_purpose = "response"
+        purpose_instruction = (
+            "You are responding to a message from another participant. "
+            "Read incoming_communication carefully. Respond directly to what "
+            "the other participant said and to your recorded interpretation "
+            "of it. Do not restart the conversation, give a generic greeting, "
+            "repeat an introduction, or simply rephrase the incoming message. "
+            "Your response may be brief, uncertain, a question, a disagreement, "
+            "a request for clarification, or an indication that you do not "
+            "understand. Do not assume that you want help, have a particular "
+            "need, or agree with the other participant. Use only information "
+            "supported by this agent's recorded context."
+        )
+    else:
+        message_purpose = "initiation"
+        purpose_instruction = (
+            "You are initiating an interaction as an ordinary simulated "
+            "person, not as an AI assistant or service representative. "
+            f"The speaker's recorded role is '{agent_role}'. "
+            f"The other participant's recorded role is '{other_role}'. "
+            "Use these roles and the relationship context to guide how "
+            "the interaction begins. "
+            "Do not introduce yourself by agent ID. "
+            "Do not offer assistance, support or services unless this is "
+            "consistent with the speaker's recorded role and circumstances. "
+            "Do not use customer-service phrases such as 'How can I assist "
+            "you today?' or 'I'm here to help'. "
+            "The opening may be a simple observation, question, greeting, "
+            "comment or expression of something relevant to the situation. "
+            "It does not need to contain a request or establish a problem. "
+            "Do not invent a shared event, personal history or reason "
+            "for contact."
+        )
+
     prompt = (
         'Return exactly this JSON structure: {"message":"string"}. '
-        f"Generate a realistic message spoken by agent {agent_id}. "
+        f"Generate a realistic {message_purpose} message spoken by agent {agent_id}. "
+        f"{purpose_instruction} "
         "Use the individual's role, communication preferences, "
-        "current state, relationship context and previous interaction "
-        "history to guide the message. "
+        "individual characteristics, current state, relationship context "
+        "and previous interaction history to guide the message. "
+        "Treat individual characteristics as subtle tendencies that may "
+        "influence conversational style, initiative, tone and engagement. "
+        "They must not determine behaviour or override the current situation. "
+        "Do not describe, quote or explicitly interpret the numerical scores. "
+        "Do not infer personal history, beliefs, interests or communication "
+        "preferences from these characteristics alone. "
         "Use recent communication demand as contextual evidence of "
         "previous clarification, repetition and repair events. "
         "It may inform how the individual approaches communication, "
@@ -342,29 +423,55 @@ def generate_message(
         f"Context: {context_json}"
     )
 
-    command = [
-        str(OLLAMA_EXECUTABLE),
-        "run",
-        model,
-        "--think=false",
-        "--hidethinking",
-        "--format",
-        "json",
-        prompt,
-    ]
+    ollama_host = os.environ.get(
+        "OLLAMA_HOST",
+        "http://127.0.0.1:11434",
+    ).rstrip("/")
+
+    url = f"{ollama_host}/api/generate"
+
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+        "think": False,
+    }
+
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+        with urllib.request.urlopen(
+            request,
             timeout=timeout,
-            check=False,
+        ) as http_response:
+            api_result = json.loads(
+                http_response.read().decode("utf-8")
+            )
+
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        return MessageGenerationResult(
+            text=None,
+            model=model,
+            status="failed",
+            error=f"ollama_http_error_{error.code}: {error_body}",
         )
 
-    except subprocess.TimeoutExpired:
+    except urllib.error.URLError as error:
+        return MessageGenerationResult(
+            text=None,
+            model=model,
+            status="failed",
+            error=f"ollama_connection_error: {error.reason}",
+        )
+
+    except TimeoutError:
         return MessageGenerationResult(
             text=None,
             model=model,
@@ -372,24 +479,42 @@ def generate_message(
             error="timeout",
         )
 
-    except FileNotFoundError:
+    except OSError as error:
         return MessageGenerationResult(
             text=None,
             model=model,
             status="failed",
-            error="ollama_executable_not_found",
+            error=f"ollama_io_error: {error}",
         )
 
-    if result.returncode != 0:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return MessageGenerationResult(
             text=None,
             model=model,
             status="failed",
-            error=result.stderr.strip() or "ollama_execution_failed",
+            error="invalid_ollama_api_response",
+        )
+
+    if not isinstance(api_result, dict):
+        return MessageGenerationResult(
+            text=None,
+            model=model,
+            status="failed",
+            error="invalid_ollama_api_structure",
+        )
+
+    response_text = api_result.get("response")
+
+    if not isinstance(response_text, str):
+        return MessageGenerationResult(
+            text=None,
+            model=model,
+            status="failed",
+            error="missing_ollama_response",
         )
 
     try:
-        response = json.loads(result.stdout)
+        response = json.loads(response_text)
 
     except (json.JSONDecodeError, TypeError):
         return MessageGenerationResult(
@@ -422,6 +547,7 @@ def generate_message(
         model=model,
         status="generated",
     )
+
 
 def interpret_recipient_message(
     recipient_id,
@@ -489,50 +615,109 @@ def interpret_recipient_message(
         f"Context: {context_json}"
     )
 
-    command = [
-        str(OLLAMA_EXECUTABLE),
-        "run",
-        model,
-        "--think=false",
-        "--hidethinking",
-        "--format",
-        "json",
-        prompt,
-    ]
+    ollama_host = os.environ.get(
+        "OLLAMA_HOST",
+        "http://127.0.0.1:11434",
+    ).rstrip("/")
+
+    response_schema = {
+        "type": "object",
+        "properties": {
+            "perceived_message": {
+                "type": "string",
+            },
+            "interpretation": {
+                "type": "string",
+            },
+            "comprehension_assessment": {
+                "type": "string",
+                "enum": [
+                    "understood",
+                    "partially_understood",
+                    "misunderstood",
+                    "not_established",
+                ],
+            },
+        },
+        "required": [
+            "perceived_message",
+            "interpretation",
+            "comprehension_assessment",
+        ],
+        "additionalProperties": False,
+    }
+
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "format": response_schema,
+        "think": False,
+    }
+
+    request = urllib.request.Request(
+        f"{ollama_host}/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
+        with urllib.request.urlopen(request, timeout=timeout) as http_response:
+            api_result = json.loads(
+                http_response.read().decode("utf-8")
+            )
+
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        return RecipientInterpretationResult(
+            None, None, None, model, "failed",
+            f"ollama_http_error_{error.code}: {error_body}",
         )
 
-    except subprocess.TimeoutExpired:
+    except urllib.error.URLError as error:
+        return RecipientInterpretationResult(
+            None, None, None, model, "failed",
+            f"ollama_connection_error: {error.reason}",
+        )
+
+    except TimeoutError:
         return RecipientInterpretationResult(
             None, None, None, model, "failed", "timeout"
         )
 
-    except FileNotFoundError:
+    except OSError as error:
         return RecipientInterpretationResult(
             None, None, None, model, "failed",
-            "ollama_executable_not_found",
+            f"ollama_io_error: {error}",
         )
 
-    if result.returncode != 0:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return RecipientInterpretationResult(
             None, None, None, model, "failed",
-            result.stderr.strip() or "ollama_execution_failed",
+            "invalid_ollama_api_response",
+        )
+
+    if not isinstance(api_result, dict):
+        return RecipientInterpretationResult(
+            None, None, None, model, "failed",
+            "invalid_ollama_api_structure",
+        )
+
+    response_text = api_result.get("response")
+
+    if not isinstance(response_text, str):
+        return RecipientInterpretationResult(
+            None, None, None, model, "failed",
+            "missing_ollama_response",
         )
 
     try:
-        response = json.loads(result.stdout)
+        response = json.loads(response_text)
     except (json.JSONDecodeError, TypeError):
         return RecipientInterpretationResult(
-            None, None, None, model, "failed", "invalid_json_response"
+            None, None, None, model, "failed",
+            "invalid_json_response",
         )
 
     if not isinstance(response, dict):
@@ -559,6 +744,7 @@ def interpret_recipient_message(
         or not interpretation.strip()
         or comprehension not in valid_assessments
     ):
+        print(f"DEBUG invalid interpretation response: {response!r}")
         return RecipientInterpretationResult(
             None, None, None, model, "failed",
             "invalid_interpretation_fields",
@@ -571,6 +757,7 @@ def interpret_recipient_message(
         model=model,
         status="interpreted",
     )
+
 
 def assess_communication_experience(
     participant_id,
@@ -616,80 +803,148 @@ def assess_communication_experience(
     metric_names = list(ALL_COMMUNICATION_EXPERIENCE_METRICS)
     llm_metric_names = list(LLM_ASSESSMENT_METRICS)
 
+
+
     prompt = (
         "Return exactly one JSON object with these fields: "
         '{"metrics":{<each requested metric>:<valid value>},'
         '"evidence":"brief evidence from the interaction",'
         '"assessment_confidence":"low|moderate|high"}. '
+
         f"Assess the experience of participant {participant_id} only. "
         f"Assess every metric in this list: {llm_metric_names}. "
-        "For all metrics except interaction_completion, "
+
+        "Identify whether the participant is the initiator or recipient. "
+        "Distinguish their own actions and experiences from those of the "
+        "other participant. Use available messages, responses, clarification "
+        "and repair events as evidence. Distinguish attempted actions from "
+        "actions that actually occurred and demonstrated outcomes. "
+
+        "Treat profile, personality, hearing characteristics, current state, "
+        "relationship information and memories as background context, not "
+        "evidence of the participant's experience. Do not infer feelings, "
+        "fatigue, satisfaction or confidence without supporting evidence. "
+
+        "For all ordinal metrics except interaction_completion, "
         "goal_achievement, participation_disruption and "
         "unresolved_communication_need, use 0=none, 1=low, "
         "2=moderate, 3=high, 4=very high, or not_established. "
-        "For listening_fatigue and cognitive_fatigue, return "
-        "not_established for an individual interaction because "
-        "these are cumulative measures requiring evidence across "
-        "multiple interactions. "
-        "For "
-        "interaction_completion use completed, partially_completed, "
-        "not_completed, or not_established. For goal_achievement use "
-        "achieved, partially_achieved, not_achieved, or not_established. "
+
+        "For willingness_to_participate, assess only direct evidence "
+        "of the participant's expressed or demonstrated willingness "
+        "to engage in the activity or interaction. Do not infer "
+        "willingness merely because the participant was present, "
+        "responded when addressed, or completed an expected action. "
+        "A score of 0 means no willingness was demonstrated, "
+        "1 means low willingness, 2 means moderate willingness, "
+        "3 means high willingness, and 4 means very high willingness. "
+
+        "For social_withdrawal, assess evidence of disengagement, "
+        "avoidance or withdrawal during the interaction. A low score "
+        "does not establish positive willingness to participate. "
+        "Do not infer social withdrawal from hearing difficulty, "
+        "communication breakdown or limited verbal output alone. "
+
+        "Do not treat willingness to participate in one interaction "
+        "as evidence of general social participation outside that "
+        "interaction. Use not_established when the available evidence "
+        "does not support a defensible score. "
+        "Return ordinal values as JSON strings only: "
+        '"0", "1", "2", "3", "4", or "not_established". '
+
+        "For listening_fatigue and cognitive_fatigue, use not_established "
+        "for an individual interaction. "
+        "For interaction_completion use completed, partially_completed, "
+        "not_completed or not_established. "
+        "For goal_achievement use achieved, partially_achieved, "
+        "not_achieved or not_established. "
         "For participation_disruption and unresolved_communication_need "
-        "use yes, no, or not_established. Use not_established when "
-        "there is insufficient evidence. Do not infer fatigue, emotions, "
-        "confidence, satisfaction, inclusion or independence merely "
-        "from a communication difficulty or hearing profile. "
-        "Do not treat an attempted clarification or repair as proof "
-        "that communication succeeded. Assess interaction outcomes "
-        "only when the available evidence supports them. "
-        "The assessment_confidence field describes your confidence "
-        "in this assessment, not the participant's confidence. "
-        "Do not invent events, feelings or outcomes. "
-        "This is a tentative LLM assessment, not a verified measurement. "
+        "use yes, no or not_established. "
+
+        "Use not_established when evidence is insufficient. "
+        "An attempted clarification or repair does not prove success. "
+        "Assessment confidence describes evidence reliability: high for "
+        "clear direct evidence, moderate for incomplete or ambiguous evidence, "
+        "and low for sparse or conflicting evidence. "
+        "Do not invent events, feelings or outcomes. This is a tentative "
+        "LLM assessment, not a verified measurement. "
         f"Context: {context_json}"
     )
 
-    command = [
-        str(OLLAMA_EXECUTABLE),
-        "run",
-        model,
-        "--think=false",
-        "--hidethinking",
-        "--format",
-        "json",
-        prompt,
-    ]
+
+
+    ollama_host = os.environ.get(
+        "OLLAMA_HOST",
+        "http://127.0.0.1:11434",
+    ).rstrip("/")
+
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+        "think": False,
+    }
+
+    request = urllib.request.Request(
+        f"{ollama_host}/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return CommunicationExperienceAssessmentResult(
-            None, model, "failed", "timeout"
-        )
-    except FileNotFoundError:
-        return CommunicationExperienceAssessmentResult(
-            None, model, "failed", "ollama_executable_not_found"
-        )
+        with urllib.request.urlopen(request, timeout=timeout) as http_response:
+            api_result = json.loads(
+                http_response.read().decode("utf-8")
+            )
 
-    if result.returncode != 0:
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
         return CommunicationExperienceAssessmentResult(
             None,
             model,
             "failed",
-            result.stderr.strip() or "ollama_execution_failed",
+            f"ollama_http_error_{error.code}: {error_body}",
+        )
+
+    except urllib.error.URLError as error:
+        return CommunicationExperienceAssessmentResult(
+            None,
+            model,
+            "failed",
+            f"ollama_connection_error: {error.reason}",
+        )
+
+    except TimeoutError:
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "timeout"
+        )
+
+    except OSError as error:
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", f"ollama_io_error: {error}"
+        )
+
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "invalid_ollama_api_response"
+        )
+
+    if not isinstance(api_result, dict):
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "invalid_ollama_api_structure"
+        )
+
+    response_text = api_result.get("response")
+
+    if not isinstance(response_text, str):
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "missing_ollama_response"
         )
 
     try:
-        response = json.loads(result.stdout)
+        response = json.loads(response_text)
     except (json.JSONDecodeError, TypeError):
         return CommunicationExperienceAssessmentResult(
             None, model, "failed", "invalid_json_response"
@@ -733,33 +988,123 @@ def assess_communication_experience(
 
     valid_confidence = {"low", "moderate", "high"}
 
-    if (
-        not isinstance(metrics, dict)
-        or set(metrics) != set(llm_metric_names)
-        or any(
-            not isinstance(value, str)
-            or value not in (
-                categorical_values[key]
-                if key in categorical_values
-                else ordinal_values
-            )
-            for key, value in metrics.items()
+    if not isinstance(metrics, dict):
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "invalid_assessment_metrics_type"
         )
-        or not isinstance(evidence, str)
-        or not evidence.strip()
-        or not isinstance(confidence, str)
+
+    missing_keys = set(llm_metric_names) - set(metrics)
+    unexpected_keys = set(metrics) - set(llm_metric_names)
+
+    if missing_keys or unexpected_keys:
+        return CommunicationExperienceAssessmentResult(
+            None,
+            model,
+            "failed",
+            f"invalid_assessment_metric_keys: "
+            f"missing={sorted(missing_keys)}; "
+            f"unexpected={sorted(unexpected_keys)}",
+        )
+
+    normalised_metrics = {}
+
+    for key, value in metrics.items():
+        if key in categorical_values:
+            if (
+                not isinstance(value, str)
+                or value not in categorical_values[key]
+            ):
+                return CommunicationExperienceAssessmentResult(
+                    None,
+                    model,
+                    "failed",
+                    f"invalid_assessment_value: {key}={value!r}",
+                )
+
+            normalised_metrics[key] = value
+            continue
+
+        if isinstance(value, bool):
+            return CommunicationExperienceAssessmentResult(
+                None,
+                model,
+                "failed",
+                f"invalid_assessment_value: {key}={value!r}",
+            )
+
+        if isinstance(value, int) and 0 <= value <= 4:
+            value = str(value)
+
+        elif isinstance(value, float):
+            if not math.isfinite(value):
+                return CommunicationExperienceAssessmentResult(
+                    None,
+                    model,
+                    "failed",
+                    f"invalid_assessment_value: {key}={value!r}",
+                )
+
+            if value.is_integer() and 0 <= value <= 4:
+                value = str(int(value))
+            else:
+                value = "not_established"
+
+        if isinstance(value, str) and value not in ordinal_values:
+            try:
+                numeric_value = float(value)
+            except ValueError:
+                numeric_value = None
+
+            if numeric_value is not None:
+                if not math.isfinite(numeric_value):
+                    return CommunicationExperienceAssessmentResult(
+                        None,
+                        model,
+                        "failed",
+                        f"invalid_assessment_value: {key}={value!r}",
+                    )
+
+                if numeric_value.is_integer() and 0 <= numeric_value <= 4:
+                    value = str(int(numeric_value))
+                elif 0 <= numeric_value <= 4:
+                    value = "not_established"
+
+        if not isinstance(value, str) or value not in ordinal_values:
+            return CommunicationExperienceAssessmentResult(
+                None,
+                model,
+                "failed",
+                f"invalid_assessment_value: {key}={value!r}",
+            )
+
+        normalised_metrics[key] = value
+
+    if not isinstance(evidence, str) or not evidence.strip():
+        return CommunicationExperienceAssessmentResult(
+            None, model, "failed", "invalid_assessment_evidence"
+        )
+
+    if (
+        not isinstance(confidence, str)
         or confidence not in valid_confidence
     ):
         return CommunicationExperienceAssessmentResult(
-            None, model, "failed", "invalid_assessment_fields"
+            None, model, "failed", "invalid_assessment_confidence"
         )
+
+    metrics = normalised_metrics
+
+    # Conservative safeguards: these outcomes require structured
+    # evidence that is not currently available in the interaction data.
+    metrics["participation_disruption"] = "not_established"
+    metrics["goal_achievement"] = "not_established"
 
     complete_metrics = {
         name: "not_established"
         for name in COMMUNICATION_EVENT_AND_DEMAND_METRICS
     }
     complete_metrics.update(metrics)
-    
+
     assessment = {
         "metrics": complete_metrics,
         "evidence": evidence.strip(),

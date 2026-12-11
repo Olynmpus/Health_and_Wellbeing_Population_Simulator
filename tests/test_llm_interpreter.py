@@ -2,6 +2,7 @@ import json
 import subprocess
 import unittest
 import math
+import os
 from unittest.mock import patch, MagicMock
 
 from src.behaviour.llm_interpreter import (
@@ -11,6 +12,65 @@ from src.behaviour.llm_interpreter import (
     interpret_recipient_message,
     assess_communication_experience,
 )
+
+from src.behaviour.llm_interpreter import (
+    _resolve_ollama_executable,
+)
+
+def _mock_ollama_http_response(response_text):
+    """Build a mocked response from the Ollama HTTP generate API."""
+    http_response = MagicMock()
+    http_response.__enter__.return_value = http_response
+    http_response.read.return_value = json.dumps(
+        {"response": response_text}
+    ).encode("utf-8")
+    return http_response
+
+
+class TestOllamaExecutableResolution(unittest.TestCase):
+
+    def test_uses_environment_override(self):
+        with patch.dict(
+            os.environ,
+            {"OLLAMA_EXECUTABLE": "/custom/path/ollama"},
+        ):
+            result = _resolve_ollama_executable()
+
+        self.assertEqual(result, "/custom/path/ollama")
+
+    def test_discovers_ollama_from_path(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with patch(
+                "src.behaviour.llm_interpreter.shutil.which",
+                side_effect=lambda name: (
+                    "/usr/bin/ollama" if name == "ollama" else None
+                ),
+            ):
+                result = _resolve_ollama_executable()
+
+        self.assertEqual(result, "/usr/bin/ollama")
+
+    def test_discovers_windows_executable_from_path(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with patch(
+                "src.behaviour.llm_interpreter.shutil.which",
+                side_effect=lambda name: (
+                    "/mnt/c/ollama.exe" if name == "ollama.exe" else None
+                ),
+            ):
+                result = _resolve_ollama_executable()
+
+        self.assertEqual(result, "/mnt/c/ollama.exe")
+
+    def test_falls_back_to_command_name_when_not_installed(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with patch(
+                "src.behaviour.llm_interpreter.shutil.which",
+                return_value=None,
+            ):
+                result = _resolve_ollama_executable()
+
+        self.assertEqual(result, "ollama")
 
 class TestLLMInterpreter(unittest.TestCase):
 
@@ -172,8 +232,8 @@ class TestLLMInterpreter(unittest.TestCase):
 
     def test_generate_message_timeout(self):
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            side_effect=subprocess.TimeoutExpired("ollama", 60),
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            side_effect=TimeoutError,
         ):
             result = generate_message(
                 "PERSON-001",
@@ -191,8 +251,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = generate_message(
                 "PERSON-001",
@@ -209,8 +269,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = generate_message(
                 "PERSON-001",
@@ -229,8 +289,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = generate_message(
                 "PERSON-001",
@@ -256,8 +316,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = interpret_recipient_message(
                 "PERSON-002",
@@ -289,8 +349,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = interpret_recipient_message(
                 "PERSON-002",
@@ -313,8 +373,8 @@ class TestLLMInterpreter(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = interpret_recipient_message(
                 "PERSON-002",
@@ -328,6 +388,52 @@ class TestLLMInterpreter(unittest.TestCase):
             "not_established",
         )
 
+    def test_recipient_interpretation_uses_required_json_schema(self):
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = json.dumps({
+            "perceived_message": "The message was perceived.",
+            "interpretation": "The recipient understood the message.",
+            "comprehension_assessment": "understood",
+        })
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ) as mock_run:
+            result = interpret_recipient_message(
+                "PERSON-002",
+                "Hello, how are you?",
+                {"situation": "family conversation"},
+            )
+
+        self.assertEqual(result.status, "interpreted")
+
+        request = mock_run.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        schema = payload["format"]
+
+        self.assertEqual(schema["type"], "object")
+        self.assertEqual(
+            schema["required"],
+            [
+                "perceived_message",
+                "interpretation",
+                "comprehension_assessment",
+            ],
+        )
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(
+            schema["properties"]["comprehension_assessment"]["enum"],
+            [
+                "understood",
+                "partially_understood",
+                "misunderstood",
+                "not_established",
+            ],
+        )
+
 class TestCommunicationExperienceAssessment(unittest.TestCase):
 
     def test_event_metrics_are_not_assessed_by_llm(self):
@@ -339,8 +445,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ) as mock_run:
             result = assess_communication_experience(
                 "PERSON-001",
@@ -364,7 +470,9 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
                 "not_established",
             )
 
-        prompt = mock_run.call_args.args[0][-1]
+        request = mock_run.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        prompt = payload["prompt"]
 
         for metric in (
             "communication_breakdown",
@@ -372,7 +480,159 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
             "missed_information",
         ):
             self.assertNotIn(metric, prompt)
-            
+
+    def test_prompt_defines_participation_metrics_and_evidence(self):
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = json.dumps(
+            self.valid_assessment_response()
+        )
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ) as mock_run:
+            result = assess_communication_experience(
+                "PERSON-001",
+                {"situation": "family conversation"},
+                {"messages": ["Hello", "Hi"]},
+            )
+
+        self.assertEqual(result.status, "assessed")
+
+        request = mock_run.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        prompt = payload["prompt"]
+
+        self.assertIn("willingness_to_participate", prompt)
+        self.assertIn("social_withdrawal", prompt)
+        self.assertIn("A low score does not establish positive willingness", prompt)
+        self.assertIn("Use not_established when the available evidence", prompt)
+        self.assertIn("general social participation outside that interaction", prompt)
+
+    def test_recipient_interpretation_uses_required_json_schema(self):
+        mock_result = MagicMock()
+        mock_result.stdout = json.dumps({
+            "perceived_message": "The message was perceived.",
+            "interpretation": "The recipient understood the message.",
+            "comprehension_assessment": "understood",
+        })
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ) as mock_run:
+            result = interpret_recipient_message(
+                "PERSON-002",
+                "Hello, how are you?",
+                {"situation": "family conversation"},
+            )
+
+        self.assertEqual(result.status, "interpreted")
+
+        request = mock_run.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        schema = payload["format"]
+
+        self.assertEqual(schema["type"], "object")
+        self.assertEqual(
+            schema["required"],
+            [
+                "perceived_message",
+                "interpretation",
+                "comprehension_assessment",
+            ],
+        )
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(
+            schema["properties"]["comprehension_assessment"]["enum"],
+            [
+                "understood",
+                "partially_understood",
+                "misunderstood",
+                "not_established",
+            ],
+        )
+
+    def test_normalises_integer_ordinal_values(self):
+        response = self.valid_assessment_response()
+        response["metrics"]["listening_effort"] = 2
+        response["metrics"]["frustration"] = 1
+
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = json.dumps(response)
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ):
+            result = assess_communication_experience(
+                "PERSON-001", {}, {"messages": ["Hello"]}
+            )
+
+        self.assertEqual(result.status, "assessed")
+        self.assertEqual(
+            result.assessment["metrics"]["listening_effort"], "2"
+        )
+        self.assertEqual(
+            result.assessment["metrics"]["frustration"], "1"
+        )
+
+    def test_decimal_ordinal_value_becomes_not_established(self):
+        response = self.valid_assessment_response()
+        response["metrics"]["communication_confidence"] = 0.5
+
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = json.dumps(response)
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ):
+            result = assess_communication_experience(
+                "PERSON-001", {}, {"messages": ["Hello"]}
+            )
+
+        self.assertEqual(result.status, "assessed")
+        self.assertEqual(
+            result.assessment["metrics"]["communication_confidence"],
+            "not_established",
+        )
+
+    def test_unverified_categorical_outcomes_are_forced_to_not_established(self):
+        response = self.valid_assessment_response()
+        response["metrics"]["participation_disruption"] = "no"
+        response["metrics"]["goal_achievement"] = "partially_achieved"
+
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = json.dumps(response)
+        mock_result.stderr = ""
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
+        ):
+            result = assess_communication_experience(
+                "PERSON-001", {}, {"messages": ["Hello"]}
+            )
+
+        self.assertEqual(result.status, "assessed")
+        self.assertEqual(
+            result.assessment["metrics"]["participation_disruption"],
+            "not_established",
+        )
+        self.assertEqual(
+            result.assessment["metrics"]["goal_achievement"],
+            "not_established",
+        )
+
     def valid_assessment_response(self):
         metric_names = list(LLM_ASSESSMENT_METRICS)
 
@@ -394,8 +654,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -429,8 +689,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -441,7 +701,7 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         self.assertEqual(result.status, "failed")
         self.assertEqual(
             result.error,
-            "invalid_assessment_fields",
+            "invalid_assessment_value: listening_effort='extreme'",
         )
 
     def test_rejects_non_string_metric_value(self):
@@ -454,8 +714,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -466,7 +726,7 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         self.assertEqual(result.status, "failed")
         self.assertEqual(
             result.error,
-            "invalid_assessment_fields",
+            'invalid_assessment_value: listening_effort=[]',
         )
 
     def test_accepts_categorical_outcome_values(self):
@@ -484,8 +744,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -505,8 +765,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -517,7 +777,7 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         self.assertEqual(result.status, "failed")
         self.assertEqual(
             result.error,
-            "invalid_assessment_fields",
+            "invalid_assessment_value: interaction_completion='2'",
         )
 
     def test_handles_invalid_json(self):
@@ -527,8 +787,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
         mock_result.stderr = ""
 
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            return_value=mock_result,
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(mock_result.stdout),
         ):
             result = assess_communication_experience(
                 "PERSON-001",
@@ -541,8 +801,8 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
 
     def test_handles_timeout(self):
         with patch(
-            "src.behaviour.llm_interpreter.subprocess.run",
-            side_effect=subprocess.TimeoutExpired("ollama", 60),
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            side_effect=TimeoutError,
         ):
             result = assess_communication_experience(
                 "PERSON-001",

@@ -9,7 +9,8 @@
         "Geographical weights are read from the experiment configuration.",
         "Population characteristics are sampled independently.",
         "Auditory functional status is sampled independently of audiometric profile.",
-        "Measured hearing status and self-reported hearing status are independent, uncalibrated simulation assumptions."
+        "Measured hearing status and self-reported hearing status are independent, uncalibrated simulation assumptions.",
+        "Individual characteristics are sampled independently using illustrative Beta(2,2) distributions; these are not empirical personality estimates."
     ],
     "weights": {
         "age_groups": {
@@ -59,6 +60,38 @@
             "unsure": 1,
             "not_asked": 1,
             "unknown": 1
+        }
+    },
+    "individual_characteristics": {
+        "evidence_status": "simulation_assumption",
+        "distribution": "beta",
+        "description": "Illustrative individual variation. These distributions are not empirical estimates of human personality.",
+        "independence_assumption": true,
+        "characteristics": {
+            "extraversion": {
+                "alpha": 2.0,
+                "beta": 2.0
+            },
+            "agreeableness": {
+                "alpha": 2.0,
+                "beta": 2.0
+            },
+            "conscientiousness": {
+                "alpha": 2.0,
+                "beta": 2.0
+            },
+            "emotional_stability": {
+                "alpha": 2.0,
+                "beta": 2.0
+            },
+            "openness_to_experience": {
+                "alpha": 2.0,
+                "beta": 2.0
+            },
+            "personal_agency": {
+                "alpha": 2.0,
+                "beta": 2.0
+            }
         }
     }
 }

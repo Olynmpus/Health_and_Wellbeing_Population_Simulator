@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software in research, please cite it as follows."
+title: "Health and Wellbeing Population Simulator"
+version: "0.1.0"
+date-released: "2026-12-11"
+authors:
+  - given-names: Jorge
+    family-names: Mejia
+license: MIT
+repository-code: "https://github.com/Olynmpus/Health_and_Wellbeing_Population_Simulator"

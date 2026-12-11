@@ -131,45 +131,150 @@ def load_experiment_config(config_path):
 
     return config
 
+def _require_positive_integer(value, field_name):
+    """Require a strictly positive integer, excluding Boolean values."""
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value <= 0
+    ):
+        raise ValueError(
+            f"{field_name} must be a positive integer."
+        )
 
 def validate_config(config):
     """
-    Check the basic validity of the experiment configuration.
+    Validate the structure and core values of an experiment configuration.
     """
 
-    required_sections = [
-        "experiment_id",
+    if not isinstance(config, dict):
+        raise ValueError("Experiment configuration must be a dictionary.")
+
+    if (
+        not isinstance(config.get("experiment_id"), str)
+        or not config["experiment_id"].strip()
+    ):
+        raise ValueError(
+            "experiment_id must be a non-empty string."
+        )
+
+    required_sections = (
         "population",
         "awareness",
         "access",
-        "simulation"
-    ]
+        "simulation",
+    )
 
     for section in required_sections:
         if section not in config:
-            raise ValueError(f"Missing configuration section: {section}")
+            raise ValueError(
+                f"Missing configuration section: {section}"
+            )
+
+        if not isinstance(config[section], dict):
+            raise ValueError(
+                f"Configuration section '{section}' must be an object."
+            )
 
     validate_currency_conversion(config)
     validate_service_allocation(config)
-    population_size = config["population"]["size"]
 
-    if population_size <= 0:
-        raise ValueError("Population size must be greater than zero.")
+    # Population
+    population = config["population"]
 
-    geography = config["population"]["geography"]
+    if "size" not in population:
+        raise ValueError("Missing population size.")
 
-    if sum(geography.values()) != 100:
-        raise ValueError("Geographic percentages must add up to 100.")
+    _require_positive_integer(
+        population["size"],
+        "Population size",
+    )
 
-    awareness = config["awareness"]["initial_awareness_rate"]
+    geography = population.get("geography")
 
-    if not 0 <= awareness <= 1:
-        raise ValueError("Awareness rate must be between 0 and 1.")
+    if not isinstance(geography, dict) or not geography:
+        raise ValueError(
+            "Population geography must be a non-empty object."
+        )
 
-    duration = config["simulation"]["duration_months"]
+    geography_values = []
 
-    if duration <= 0:
-        raise ValueError("Simulation duration must be greater than zero.")
+    for name, value in geography.items():
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0 <= value <= 100
+        ):
+            raise ValueError(
+                f"Invalid geographic percentage for '{name}': {value}"
+            )
+
+        geography_values.append(value)
+
+    if not math.isclose(
+        sum(geography_values),
+        100.0,
+        rel_tol=0,
+        abs_tol=1e-9,
+    ):
+        raise ValueError(
+            "Geographic percentages must add up to 100."
+        )
+
+    # Awareness
+    awareness = config["awareness"]
+
+    if "initial_awareness_rate" not in awareness:
+        raise ValueError(
+            "Missing initial_awareness_rate."
+        )
+
+    awareness_rate = awareness["initial_awareness_rate"]
+
+    if (
+        isinstance(awareness_rate, bool)
+        or not isinstance(awareness_rate, (int, float))
+        or not math.isfinite(awareness_rate)
+        or not 0 <= awareness_rate <= 1
+    ):
+        raise ValueError(
+            "Awareness rate must be a finite number between 0 and 1."
+        )
+
+    # Simulation
+    simulation = config["simulation"]
+
+    if "duration_months" not in simulation:
+        raise ValueError("Missing simulation duration_months.")
+
+    _require_positive_integer(
+        simulation["duration_months"],
+        "Simulation duration",
+    )
+
+    if "number_of_repetitions" not in simulation:
+        raise ValueError(
+            "Missing simulation number_of_repetitions."
+        )
+
+    _require_positive_integer(
+        simulation["number_of_repetitions"],
+        "Simulation number_of_repetitions",
+    )
+
+    seed = simulation.get("random_seed")
+
+    if seed is not None and (
+        isinstance(seed, bool)
+        or not isinstance(seed, int)
+    ):
+        raise ValueError(
+            "random_seed must be an integer or None."
+        )
 
     return True
 

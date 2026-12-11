@@ -26,7 +26,7 @@ from src.service_delivery.delivery import create_service_delivery
 from src.interventions.loader import load_intervention
 from src.service_capacity.planned_schedule import PlannedServiceSchedule
 from src.agents.relationships import SocialRelationship
-
+from src.hearing_support.service_access import ServiceAccess
 
 RELATIONSHIP_FREQUENCY_RANGES = {
     "family": (4, 60),
@@ -70,7 +70,7 @@ def create_household_relationships(agents, random_seed=None):
                     relationships.append(relationship)
 
     # Use a separate random generator so service-demand randomness is unchanged.
-    
+
     social_pairs = set()
 
     for agent in agents:
@@ -99,7 +99,7 @@ def create_household_relationships(agents, random_seed=None):
                 continue
 
             social_pairs.add(pair)
-    
+
             relationship_type = rng.choice(["friend", "community"])
             frequency = rng.randint(
                 *RELATIONSHIP_FREQUENCY_RANGES[relationship_type]
@@ -187,6 +187,25 @@ class PopulationExperiment:
             for record in self.support_records
             for delivery in record.service_deliveries
         ]
+
+
+        access_records = [
+            access
+            for record in self.support_records
+            for access in record.service_access_records
+        ]
+
+        access_availability_counts = Counter(
+            access.availability_status for access in access_records
+        )
+
+        access_appointment_counts = Counter(
+            access.appointment_status for access in access_records
+        )
+
+        access_attendance_counts = Counter(
+            access.attendance_status for access in access_records
+        )
 
         allocation_counts = Counter(
             allocation.allocation_status for allocation in allocations
@@ -314,6 +333,12 @@ class PopulationExperiment:
                 "allocations_by_clinician": dict(allocations_by_clinician),
                 "deliveries_by_clinician": dict(deliveries_by_clinician),
             },
+            "service_access": {
+                "total_records": len(access_records),
+                "availability": dict(access_availability_counts),
+                "appointments": dict(access_appointment_counts),
+                "attendance": dict(access_attendance_counts),
+            },
             "operational_assessment": {
                 "capacity_status": (
                     self.capacity_assessment.assessment_status
@@ -404,6 +429,7 @@ def initialise_hearing_support_needs(support_records):
 
     return support_records
 
+
 def generate_service_demands(
     experiment_config,
     support_records,
@@ -417,6 +443,11 @@ def generate_service_demands(
     seed = experiment_config["simulation"].get("random_seed")
 
     probability = settings["annual_request_probability"]
+
+    if not 0.0 <= probability <= 1.0:
+        raise ValueError(
+            "annual_request_probability must be between 0 and 1."
+        )
 
     access_settings = experiment_config.get("access", {})
     family_enabled = access_settings.get(
@@ -454,67 +485,84 @@ def generate_service_demands(
     remote_rng = random.Random(seed + 3 if seed is not None else None)
 
     demand_number = 1
-    outreach_months = [0, 3, 6, 9]
+    outreach_months = (0, 3, 6, 9)
 
-    for record in support_records:
-        profile = record.agent.profile
+    # Process complete and partial annual periods separately.
+    for year_start in range(0, duration_months, 12):
+        year_end = min(year_start + 12, duration_months)
+        period_months = year_end - year_start
 
-        if profile.age_group != settings["target_age_group"]:
-            continue
+        for record in support_records:
+            profile = record.agent.profile
 
-        geography = profile.geography
+            if profile.age_group != settings["target_age_group"]:
+                continue
 
-        if geography == settings["target_geography"]:
-            request_months = list(range(duration_months))
+            geography = profile.geography
 
-        elif (
-            intervention is not None
-            and "remote_very_remote" in intervention.target_geographies
-            and geography == "remote_very_remote"
-        ):
-            request_months = [
-                month for month in outreach_months
-                if month < duration_months
-            ]
+            if geography == "remote_very_remote":
+                if (
+                    intervention is None
+                    or "remote_very_remote"
+                    not in intervention.target_geographies
+                ):
+                    continue
 
-        else:
-            continue
+                request_months = [
+                    year_start + month
+                    for month in outreach_months
+                    if year_start + month < year_end
+                ]
 
-        demand_rng = (
-            remote_rng
-            if geography == "remote_very_remote"
-            else rng
-        )
+            elif geography == settings["target_geography"]:
+                request_months = list(range(year_start, year_end))
 
-        individual_probability = probability
+            else:
+                continue
 
-        if family_enabled:
-            support = family_support.get(record.agent_id, 0.5)
-            adjustment = family_effect * (support - 0.5) * 2
-            individual_probability = max(
-                0.0,
-                min(1.0, probability * (1.0 + adjustment)),
+            if not request_months:
+                continue
+
+            demand_rng = (
+                remote_rng
+                if geography == "remote_very_remote"
+                else rng
             )
 
-        if (
-            not request_months
-            or demand_rng.random() >= individual_probability
-        ):
-            continue
+            individual_probability = probability
 
-        request_month = demand_rng.choice(request_months)
+            if family_enabled:
+                support = family_support.get(record.agent_id, 0.5)
+                adjustment = family_effect * (support - 0.5) * 2
 
-        demand = ServiceDemand(
-            demand_id=f"DEMAND-{demand_number:06d}",
-            agent_id=record.agent_id,
-            service_type=settings["service_type"],
-            request_month=request_month,
-            request_source=settings["request_source"],
-            evidence_status=settings["evidence_status"],
-        )
+                individual_probability = max(
+                    0.0,
+                    min(
+                        1.0,
+                        probability * (1.0 + adjustment),
+                    ),
+                )
 
-        record.add_service_demand(demand)
-        demand_number += 1
+            # Convert annual probability to the exposure period.
+            period_probability = (
+                1.0 - (1.0 - individual_probability)
+                ** (period_months / 12.0)
+            )
+
+            if demand_rng.random() >= period_probability:
+                continue
+
+            demand = ServiceDemand(
+                demand_id=f"DEMAND-{demand_number:06d}",
+                agent_id=record.agent_id,
+                service_type=settings["service_type"],
+                request_month=demand_rng.choice(request_months),
+                request_source=settings["request_source"],
+                evidence_status=settings["evidence_status"],
+            )
+
+            record.add_service_demand(demand)
+            demand_number += 1
 
     return support_records
 
@@ -685,7 +733,7 @@ def allocate_monthly_service_demands(
         if (
             remote_schedule is not None
             and remote_travel_hours is not None
-            and month in (0, 3, 6, 9)
+            and month % 12 in (0, 3, 6, 9)
         ):
             remote_demands = [
                 demand
@@ -761,6 +809,78 @@ def record_monthly_service_delivery(
             )
 
             record.add_service_delivery(delivery)
+
+    return support_records
+
+def record_monthly_service_access(support_records):
+    """Create an access record for every service demand."""
+
+    for record in support_records:
+        allocation_lookup = {
+            item.demand_id: item
+            for item in record.service_allocations
+        }
+        delivery_lookup = {
+            item.demand_id: item
+            for item in record.service_deliveries
+        }
+
+        for demand in record.service_demands:
+            allocation = allocation_lookup.get(demand.demand_id)
+
+            if allocation is None:
+                raise ValueError(
+                    f"No allocation outcome found for demand: "
+                    f"{demand.demand_id}"
+                )
+
+            if allocation.agent_id != demand.agent_id:
+                raise ValueError(
+                    f"Allocation agent does not match demand: "
+                    f"{demand.demand_id}"
+                )
+
+            delivery = delivery_lookup.get(demand.demand_id)
+
+            if allocation.allocation_status == "allocated":
+                if delivery is None:
+                    raise ValueError(
+                        f"No delivery outcome found for allocated demand: "
+                        f"{demand.demand_id}"
+                    )
+
+                availability_status = "available"
+                appointment_status = "scheduled"
+                attendance_status = delivery.attendance_status
+
+            else:
+                if delivery is not None:
+                    raise ValueError(
+                        f"Unallocated demand has a delivery record: "
+                        f"{demand.demand_id}"
+                    )
+
+                availability_status = (
+                    "unavailable"
+                    if allocation.reason == "planned_appointment_capacity_exhausted"
+                    else "unknown"
+                )
+                appointment_status = "not_available"
+                attendance_status = "not_yet_due"
+
+            access = ServiceAccess(
+                agent_id=demand.agent_id,
+                service_type=demand.service_type,
+                pathway="unknown",
+                availability_status=availability_status,
+                appointment_status=appointment_status,
+                attendance_status=attendance_status,
+                evidence_status=demand.evidence_status,
+                demand_id=demand.demand_id,
+                request_month=demand.request_month,
+            )
+
+            record.add_service_access(access)
 
     return support_records
 
@@ -957,6 +1077,10 @@ def run_population_experiment(
     support_records = record_monthly_service_delivery(
         support_records=support_records,
         experiment_config=experiment_config,
+    )
+
+    support_records = record_monthly_service_access(
+        support_records
     )
 
     return PopulationExperiment(
