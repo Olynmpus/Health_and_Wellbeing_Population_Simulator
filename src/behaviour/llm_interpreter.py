@@ -91,6 +91,16 @@ class CommunicationExperienceAssessmentResult:
     status: str
     error: str | None = None
 
+@dataclass(frozen=True)
+class AgentActionDecisionResult:
+    selected_action: str | None
+    decision_rationale: str | None
+    relevant_context: list | None
+    relevant_memories: list | None
+    uncertainty: str | None
+    model: str
+    status: str
+    error: str | None = None
 
 def _resolve_ollama_executable():
     """Find the local Ollama executable across supported environments."""
@@ -1118,4 +1128,233 @@ def assess_communication_experience(
         assessment=assessment,
         model=model,
         status="assessed",
+    )
+
+def decide_agent_action(
+    agent_id,
+    decision_context,
+    available_actions,
+    model=DEFAULT_MODEL,
+    timeout=DEFAULT_TIMEOUT,
+):
+    """Ask an LLM to select an action from an agent's own perspective.
+
+    This function is advisory and has no simulation-state side effects.
+    The caller remains responsible for validating and applying the action.
+    """
+
+    def failed(error):
+        return AgentActionDecisionResult(
+            selected_action=None,
+            decision_rationale=None,
+            relevant_context=None,
+            relevant_memories=None,
+            uncertainty=None,
+            model=model,
+            status="failed",
+            error=error,
+        )
+
+    if not isinstance(agent_id, str) or not agent_id.strip():
+        return failed("invalid_agent_id")
+
+    if not isinstance(decision_context, dict):
+        return failed("invalid_decision_context")
+
+    if (
+        not isinstance(available_actions, (list, tuple))
+        or not available_actions
+        or any(
+            not isinstance(action, str) or not action.strip()
+            for action in available_actions
+        )
+        or len(set(available_actions)) != len(available_actions)
+    ):
+        return failed("invalid_available_actions")
+
+    if not isinstance(model, str) or not model.strip():
+        return failed("invalid_model")
+
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        return failed("invalid_timeout")
+
+    try:
+        context_json = json.dumps(
+            decision_context,
+            ensure_ascii=False,
+            default=str,
+        )
+    except (TypeError, ValueError):
+        return failed("context_serialisation_error")
+
+    prompt = f"""
+You are modelling the decision of one individual synthetic agent
+in a population simulation.
+
+Make a decision from the focal agent's own perspective.
+
+Consider the agent's individual characteristics, current state,
+circumstances, relationship context, incoming communication,
+and relevant recorded memories.
+
+Treat recorded events as evidence of what was recorded, not proof
+of another person's private thoughts or intentions. Prior LLM
+interpretations are unverified and must not be treated as facts.
+
+Do not invent experiences, motives, emotions, or information.
+Do not assume that continuing an interaction is always preferable.
+Choosing to do nothing is a legitimate decision when appropriate.
+
+Select exactly one action from this permitted list:
+{json.dumps(list(available_actions))}
+
+Return only valid JSON with exactly these fields:
+- selected_action: one permitted action
+- decision_rationale: concise explanation from the focal agent's perspective
+- relevant_context: array of short strings identifying context considered
+- relevant_memories: array of short strings identifying relevant recorded memories
+- uncertainty: "low", "moderate", or "high"
+
+Do not return probabilities or additional fields.
+
+Agent identifier:
+{agent_id}
+
+Decision context:
+{context_json}
+""".strip()
+
+    ollama_host = os.environ.get(
+        "OLLAMA_HOST",
+        "http://127.0.0.1:11434",
+    ).rstrip("/")
+
+    url = f"{ollama_host}/api/generate"
+
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+        "think": False,
+        "options": {"temperature": 0},
+    }
+
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=timeout,
+        ) as http_response:
+            api_result = json.loads(
+                http_response.read().decode("utf-8")
+            )
+
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        return failed(f"ollama_http_error_{error.code}: {error_body}")
+
+    except urllib.error.URLError as error:
+        return failed(f"ollama_connection_error: {error.reason}")
+
+    except TimeoutError:
+        return failed("timeout")
+
+    except OSError as error:
+        return failed(f"ollama_io_error: {error}")
+
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return failed("invalid_ollama_api_response")
+
+    if not isinstance(api_result, dict):
+        return failed("invalid_ollama_api_structure")
+
+    response_text = api_result.get("response")
+
+    if not isinstance(response_text, str):
+        return failed("missing_ollama_response")
+
+    try:
+        response = json.loads(response_text)
+    except (json.JSONDecodeError, TypeError):
+        return failed("invalid_json_response")
+
+    if not isinstance(response, dict):
+        return failed("invalid_response_structure")
+
+    required_fields = {
+        "selected_action",
+        "decision_rationale",
+        "relevant_context",
+        "relevant_memories",
+        "uncertainty",
+    }
+
+    if set(response) != required_fields:
+        return failed("invalid_response_fields")
+
+    action = response["selected_action"]
+    rationale = response["decision_rationale"]
+    relevant_context = response["relevant_context"]
+    relevant_memories = response["relevant_memories"]
+    uncertainty = response["uncertainty"]
+
+    if (
+        not isinstance(action, str)
+        or action not in available_actions
+    ):
+        return failed("invalid_selected_action")
+
+    if (
+        not isinstance(rationale, str)
+        or not rationale.strip()
+        or len(rationale) > 2000
+    ):
+        return failed("invalid_decision_rationale")
+
+    if (
+        not isinstance(relevant_context, list)
+        or any(
+            not isinstance(item, str) or not item.strip()
+            for item in relevant_context
+        )
+        or len(relevant_context) > 20
+    ):
+        return failed("invalid_relevant_context")
+
+    if (
+        not isinstance(relevant_memories, list)
+        or any(
+            not isinstance(item, str) or not item.strip()
+            for item in relevant_memories
+        )
+        or len(relevant_memories) > 20
+    ):
+        return failed("invalid_relevant_memories")
+
+    if (
+        not isinstance(uncertainty, str)
+        or uncertainty not in {"low", "moderate", "high"}
+    ):
+        return failed("invalid_uncertainty")
+
+    return AgentActionDecisionResult(
+        selected_action=action,
+        decision_rationale=rationale.strip(),
+        relevant_context=relevant_context,
+        relevant_memories=relevant_memories,
+        uncertainty=uncertainty,
+        model=model,
+        status="decided",
     )

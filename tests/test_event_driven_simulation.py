@@ -1088,6 +1088,232 @@ class TestEventDrivenSimulation(unittest.TestCase):
         self.assertEqual(opportunities[1], contextual_opportunity)
 
 
+    @patch("src.simulation.event_driven_simulation.choose_action")
+    @patch("src.simulation.event_driven_simulation.decide_agent_action")
+    def test_llm_response_decision_uses_focal_agent_context(
+        self, mock_llm, mock_choose
+    ):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            agents = [
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ]
+            relationships = [
+                SocialRelationship("PERSON-001", "PERSON-002", "family"),
+                SocialRelationship("PERSON-002", "PERSON-001", "family"),
+            ]
+            experiment = SimpleNamespace(
+                agents=agents,
+                relationships=relationships,
+                random_seed=42,
+            )
+
+            simulation = EventDrivenSimulation(
+                experiment,
+                memory_path=Path(temp_dir) / "memory.db",
+                enable_llm_decisions=True,
+                llm_model="test-model",
+                llm_timeout=10,
+            )
+
+            initiation = SimulationEvent(
+                event_id="EVENT-000001",
+                timestamp=simulation.current_time,
+                event_type="communication_initiation",
+                participants=["PERSON-001", "PERSON-002"],
+                initiating_agent_id="PERSON-001",
+                action="initiate_conversation",
+                communication=CommunicationEvent(
+                    speaker_id="PERSON-001",
+                    listener_id="PERSON-002",
+                    intended_message="Could you help me?",
+                    perceived_message="Could you assist?",
+                    listener_interpretation="They are asking me for help.",
+                ),
+            )
+            initiation.decision_basis["interaction_context"] = {
+                "purpose": "request_for_help"
+            }
+
+            mock_llm.return_value = SimpleNamespace(
+                selected_action="continue_interaction",
+                decision_rationale="The agent chooses to continue.",
+                relevant_context=["current communication"],
+                relevant_memories=[],
+                uncertainty="low",
+                model="test-model",
+                status="decided",
+                error=None,
+            )
+
+            result = simulation.make_response_decision(initiation)
+
+            self.assertEqual(
+                result["decision"]["action"],
+                "continue_interaction",
+            )
+            self.assertIsNone(result["decision"]["probabilities"])
+            self.assertEqual(
+                result["decision_provenance"]["source"],
+                "llm_decision",
+            )
+            self.assertEqual(
+                result["decision_provenance"]["evidence_status"],
+                "llm_generated_not_verified",
+            )
+            mock_choose.assert_not_called()
+
+            call = mock_llm.call_args.kwargs
+            self.assertEqual(call["agent_id"], "PERSON-002")
+            self.assertEqual(call["model"], "test-model")
+            self.assertEqual(call["timeout"], 10)
+
+            context = call["decision_context"]
+            self.assertEqual(
+                context["agent"]["agent_id"],
+                "PERSON-002",
+            )
+            self.assertEqual(
+                context["agent"]["state"]["communication_confidence"],
+                0.6,
+            )
+            self.assertEqual(
+                context["incoming_communication"]["message"],
+                "Could you help me?",
+            )
+            self.assertEqual(
+                context["incoming_communication"]["perceived_message"],
+                "Could you assist?",
+            )
+
+    @patch("src.simulation.event_driven_simulation.choose_action")
+    @patch("src.simulation.event_driven_simulation.decide_agent_action")
+    def test_llm_do_nothing_is_a_valid_decision_not_fallback(
+        self, mock_llm, mock_choose
+    ):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            experiment = SimpleNamespace(
+                agents=[
+                    self.make_agent("PERSON-001"),
+                    self.make_agent("PERSON-002"),
+                ],
+                relationships=[
+                    SocialRelationship("PERSON-001", "PERSON-002", "family"),
+                    SocialRelationship("PERSON-002", "PERSON-001", "family"),
+                ],
+                random_seed=42,
+            )
+            simulation = EventDrivenSimulation(
+                experiment,
+                memory_path=Path(temp_dir) / "memory.db",
+                enable_llm_decisions=True,
+            )
+            initiation = SimulationEvent(
+                event_id="EVENT-000001",
+                timestamp=simulation.current_time,
+                event_type="communication_initiation",
+                participants=["PERSON-001", "PERSON-002"],
+                initiating_agent_id="PERSON-001",
+                action="initiate_conversation",
+            )
+
+            mock_llm.return_value = SimpleNamespace(
+                selected_action="do_nothing",
+                decision_rationale="The agent chooses not to respond.",
+                relevant_context=[],
+                relevant_memories=[],
+                uncertainty="moderate",
+                model="test-model",
+                status="decided",
+                error=None,
+            )
+
+            result = simulation.make_response_decision(initiation)
+
+            self.assertEqual(result["decision"]["action"], "do_nothing")
+            self.assertEqual(
+                result["decision_provenance"]["source"],
+                "llm_decision",
+            )
+            self.assertEqual(
+                result["decision_provenance"]["status"],
+                "decided",
+            )
+            mock_choose.assert_not_called()
+
+    @patch("src.simulation.event_driven_simulation.choose_action")
+    @patch("src.simulation.event_driven_simulation.decide_agent_action")
+    def test_failed_llm_response_decision_uses_deterministic_fallback(
+        self, mock_llm, mock_choose
+    ):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            experiment = SimpleNamespace(
+                agents=[
+                    self.make_agent("PERSON-001"),
+                    self.make_agent("PERSON-002"),
+                ],
+                relationships=[
+                    SocialRelationship("PERSON-001", "PERSON-002", "family"),
+                    SocialRelationship("PERSON-002", "PERSON-001", "family"),
+                ],
+                random_seed=42,
+            )
+            simulation = EventDrivenSimulation(
+                experiment,
+                memory_path=Path(temp_dir) / "memory.db",
+                enable_llm_decisions=True,
+            )
+            initiation = SimulationEvent(
+                event_id="EVENT-000001",
+                timestamp=simulation.current_time,
+                event_type="communication_initiation",
+                participants=["PERSON-001", "PERSON-002"],
+                initiating_agent_id="PERSON-001",
+                action="initiate_conversation",
+            )
+
+            mock_llm.return_value = SimpleNamespace(
+                selected_action=None,
+                decision_rationale=None,
+                relevant_context=None,
+                relevant_memories=None,
+                uncertainty=None,
+                model="test-model",
+                status="failed",
+                error="simulated_timeout",
+            )
+            mock_choose.return_value = {
+                "action": "withdraw",
+                "probabilities": {
+                    "continue_interaction": 0.2,
+                    "withdraw": 0.6,
+                    "do_nothing": 0.2,
+                },
+                "decision_basis": {"context": "response"},
+            }
+
+            result = simulation.make_response_decision(initiation)
+
+            self.assertEqual(result["decision"]["action"], "withdraw")
+            self.assertEqual(
+                result["decision"]["probabilities"]["withdraw"],
+                0.6,
+            )
+            self.assertEqual(
+                result["decision_provenance"]["source"],
+                "deterministic_fallback",
+            )
+            self.assertEqual(
+                result["decision_provenance"]["status"],
+                "fallback",
+            )
+            self.assertEqual(
+                result["decision_provenance"]["error"],
+                "simulated_timeout",
+            )
+            mock_choose.assert_called_once()
+
+
     def make_agent(self, agent_id):
         state = SimpleNamespace(
             communication_confidence=0.6,
@@ -1152,9 +1378,17 @@ class TestEventDrivenSimulation(unittest.TestCase):
             ),
         )
 
-        initiation.decision_basis["recipient_interpretation"] = {
+        recipient_interpretation = {
+            "status": "interpreted",
+            "model": "test-model",
             "comprehension_assessment": "misunderstood",
+            "error": None,
+            "evidence_status": "llm_interpretation_not_verified",
         }
+
+        initiation.decision_basis["recipient_interpretation"] = (
+            recipient_interpretation.copy()
+        )
         mock_choose_action.return_value = {
             "action": "attempt_clarification",
             "probabilities": {
@@ -1166,10 +1400,22 @@ class TestEventDrivenSimulation(unittest.TestCase):
 
         event = simulation.make_clarification_decision(initiation)
         self.assertEqual(
+            event.decision_basis["recipient_interpretation"],
+            recipient_interpretation,
+        )
+
+        self.assertEqual(
+            event.decision_basis["evidence_status"],
+            "simulation_assumption",
+        )
+
+        self.assertIsNot(
+            event.decision_basis["recipient_interpretation"],
+            initiation.decision_basis["recipient_interpretation"],
+        )
+        self.assertEqual(
             mock_choose_action.call_args.kwargs["communication_context"],
-            {
-                "comprehension_assessment": "misunderstood",
-            },
+            recipient_interpretation,
         )
 
         self.assertTrue(initiation.communication.clarification_requested)
@@ -1254,6 +1500,19 @@ class TestEventDrivenSimulation(unittest.TestCase):
                 clarification_requested=True,
             ),
         )
+
+        recipient_interpretation = {
+            "status": "interpreted",
+            "model": "test-model",
+            "comprehension_assessment": "partially_understood",
+            "error": None,
+            "evidence_status": "llm_interpretation_not_verified",
+        }
+
+        initiation.decision_basis["recipient_interpretation"] = (
+            recipient_interpretation.copy()
+        )
+
         mock_choose_action.return_value = {
             "action": "rephrase_information",
             "probabilities": {
@@ -1267,6 +1526,26 @@ class TestEventDrivenSimulation(unittest.TestCase):
         }
 
         event = simulation.make_repair_decision(initiation)
+
+        self.assertEqual(
+            event.decision_basis["recipient_interpretation"],
+            recipient_interpretation,
+        )
+
+        self.assertEqual(
+            event.decision_basis["evidence_status"],
+            "simulation_assumption",
+        )
+
+        self.assertIsNot(
+            event.decision_basis["recipient_interpretation"],
+            initiation.decision_basis["recipient_interpretation"],
+        )
+
+        self.assertEqual(
+            mock_choose_action.call_args.kwargs["communication_context"],
+            recipient_interpretation,
+        )
 
         self.assertEqual(event.event_type, "repair_decision")
         self.assertEqual(event.initiating_agent_id, "PERSON-001")
@@ -1428,7 +1707,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
         )
         self.assertEqual(
             event.decision_basis["comprehension"],
-            "not_assessed",
+            "understood",
         )
         self.assertIn(event, simulation.events)
         self.assertEqual(
@@ -2280,7 +2559,7 @@ class TestEventDrivenSimulation(unittest.TestCase):
         )
         self.assertEqual(
             assessment["comprehension"],
-            "not_assessed",
+            "understood",
         )
         self.assertEqual(
             event.communication.final_outcome,
@@ -2292,6 +2571,115 @@ class TestEventDrivenSimulation(unittest.TestCase):
         )
         self.assertEqual(len(simulation.events), 1)
         self.assertEqual(simulation.next_event_id, 2)
+
+
+    @patch("src.simulation.event_driven_simulation.interpret_recipient_message")
+    @patch("src.simulation.event_driven_simulation.choose_action")
+    @patch("src.simulation.event_driven_simulation.generate_message")
+    def test_records_response_event_when_recipient_interpretation_fails(
+        self, mock_generate, mock_choose, mock_interpret
+    ):
+        relationships = [
+            SocialRelationship(
+                "PERSON-001", "PERSON-002", "family"
+            ),
+            SocialRelationship(
+                "PERSON-002", "PERSON-001", "family"
+            ),
+        ]
+
+        experiment = SimpleNamespace(
+            agents=[
+                self.make_agent("PERSON-001"),
+                self.make_agent("PERSON-002"),
+            ],
+            relationships=relationships,
+            random_seed=42,
+        )
+
+        mock_choose.return_value = {
+            "action": "continue_interaction",
+            "probabilities": {
+                "continue_interaction": 0.6,
+                "withdraw": 0.2,
+                "do_nothing": 0.2,
+            },
+            "decision_basis": {"context": "response"},
+        }
+
+        mock_generate.return_value = SimpleNamespace(
+            text="Hello, how are you?",
+            model="test-model",
+            status="generated",
+            error=None,
+        )
+
+        mock_interpret.return_value = SimpleNamespace(
+            perceived_message=None,
+            interpretation=None,
+            comprehension_assessment=None,
+            model="test-model",
+            status="failed",
+            error="Simulated interpretation failure",
+        )
+
+        simulation = EventDrivenSimulation(experiment)
+
+        initiation = SimulationEvent(
+            event_id="EVENT-000001",
+            timestamp=simulation.current_time,
+            event_type="communication_initiation",
+            participants=["PERSON-001", "PERSON-002"],
+            initiating_agent_id="PERSON-001",
+            action="initiate_conversation",
+        )
+
+        initiation.communication = CommunicationEvent(
+            speaker_id="PERSON-001",
+            listener_id="PERSON-002",
+            intended_message="Could you help me?",
+            perceived_message="Could you assist?",
+            listener_interpretation="The person is asking me for help.",
+        )
+
+        event = simulation.run_response_event(initiation)
+
+        recipient_interpretation = event.decision_basis[
+            "recipient_interpretation"
+        ]
+
+        # Verify the response event was recorded.
+        self.assertEqual(event.event_type, "communication_response")
+        self.assertIsNotNone(event.communication)
+
+        # Verify the interpretation failure was recorded accurately.
+        self.assertEqual(
+            recipient_interpretation["status"],
+            "failed",
+        )
+        self.assertEqual(
+            recipient_interpretation["error"],
+            "Simulated interpretation failure",
+        )
+
+        # Failed interpretation must not be treated as an assessment.
+        self.assertEqual(
+            recipient_interpretation["comprehension_assessment"],
+            "not_assessed",
+        )
+        self.assertEqual(
+            recipient_interpretation["evidence_status"],
+            "not_assessed",
+        )
+
+        # Verify the comprehension outcome in the event assessment.
+        assessment = event.decision_basis["communication_assessment"]
+        self.assertEqual(assessment["comprehension"], "not_assessed")
+        self.assertEqual(
+            event.communication.final_outcome,
+            "not_assessed",
+        )
+
 
     @patch("src.simulation.event_driven_simulation.choose_action")
     def test_records_event_when_recipient_does_nothing(

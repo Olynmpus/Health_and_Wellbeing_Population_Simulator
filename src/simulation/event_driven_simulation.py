@@ -13,6 +13,9 @@ from src.behaviour.llm_interpreter import (
     generate_message,
     interpret_recipient_message,
     assess_communication_experience,
+    decide_agent_action,
+    DEFAULT_MODEL,
+    DEFAULT_TIMEOUT,
     MessageGenerationResult,
 )
 from src.behaviour.communication_model import (
@@ -55,6 +58,9 @@ class EventDrivenSimulation:
         random_seed=None,
         memory_path="outputs/event_simulation_memory.db",
         contextual_opportunities=None,
+        enable_llm_decisions=False,
+        llm_model=DEFAULT_MODEL,
+        llm_timeout=DEFAULT_TIMEOUT,
     ):
         self.agents = {
             agent.agent_id: agent
@@ -80,6 +86,9 @@ class EventDrivenSimulation:
         self.memory = MemoryStore(memory_path)
         self.memory_retrieval_audits = {}
         self.context_selection_audits = {}
+        self.enable_llm_decisions = enable_llm_decisions
+        self.llm_model = llm_model
+        self.llm_timeout = llm_timeout
         self.opportunity_schedule = {}
         self.schedule_initialised = False
 
@@ -875,6 +884,7 @@ class EventDrivenSimulation:
                 "interaction_context": initiation_event.decision_basis.get(
                     "interaction_context"
                 ),
+                "recipient_interpretation": communication_context.copy(),
             },
             description=(
                 "The recipient decided whether to request clarification."
@@ -945,6 +955,10 @@ class EventDrivenSimulation:
                 "probabilities": decision["probabilities"],
                 "factors": decision["decision_basis"],
                 "evidence_status": "simulation_assumption",
+                "recipient_interpretation": communication_context.copy(),
+                "interaction_context": initiation_event.decision_basis.get(
+                    "interaction_context"
+                ),
             },
             description=(
                 "The original speaker decided how to respond "
@@ -1118,9 +1132,14 @@ class EventDrivenSimulation:
                         else None
                     ),
                     "error": interpreted.error if interpreted else None,
-                    "evidence_status": "llm_interpretation_not_verified",
+                    "evidence_status": (
+                        "llm_interpretation_not_verified"
+                        if interpreted is not None
+                        and interpreted.status == "interpreted"
+                        else "not_assessed"
+                    ),
                 },
-                "comprehension": "not_assessed",
+                "comprehension": repair_outcome,
             },
             description="The original speaker attempted communication repair.",
             communication=repair_communication,
@@ -1169,27 +1188,135 @@ class EventDrivenSimulation:
             )
         )
 
-        decision = choose_action(
-            agent=self.agents[recipient_id],
-            available_actions=[
-                "continue_interaction",
-                "withdraw",
-                "do_nothing",
-            ],
-            relationship=relationship,
-            rng=self.rng,
-            context="response",
-            communication_context=communication_context,
+        available_actions = [
+            "continue_interaction",
+            "withdraw",
+            "do_nothing",
+        ]
+
+        interaction_context = initiation_event.decision_basis.get(
+            "interaction_context"
         )
+
+        decision_context = None
+        llm_result = None
+        llm_error = None
+
+        decision_provenance = {
+            "source": "deterministic",
+            "status": "not_enabled",
+            "model": None,
+            "rationale": None,
+            "uncertainty": None,
+            "relevant_context": [],
+            "relevant_memories": [],
+            "error": None,
+            "evidence_status": "simulation_assumption",
+        }
+
+        if self.enable_llm_decisions:
+            try:
+                decision_context = self.build_agent_context(
+                    recipient_id,
+                    speaker_id,
+                    relationship,
+                    interaction_context,
+                )
+
+                if communication is not None:
+                    decision_context["incoming_communication"] = {
+                        "message": communication.intended_message,
+                        "perceived_message": communication.perceived_message,
+                        "interpretation": communication.listener_interpretation,
+                    }
+
+                llm_result = decide_agent_action(
+                    agent_id=recipient_id,
+                    decision_context=decision_context,
+                    available_actions=available_actions,
+                    model=self.llm_model,
+                    timeout=self.llm_timeout,
+                )
+            except Exception as exc:
+                llm_error = str(exc)
+
+            selected_action = (
+                getattr(llm_result, "selected_action", None)
+                if llm_result is not None
+                else None
+            )
+
+            if (
+                llm_result is not None
+                and getattr(llm_result, "status", None) == "decided"
+                and selected_action in available_actions
+            ):
+                decision = {
+                    "action": selected_action,
+                    "probabilities": None,
+                    "decision_basis": {
+                        "source": "llm_decision",
+                        "rationale": llm_result.decision_rationale,
+                    },
+                }
+
+                decision_provenance = {
+                    "source": "llm_decision",
+                    "status": "decided",
+                    "model": llm_result.model,
+                    "rationale": llm_result.decision_rationale,
+                    "uncertainty": llm_result.uncertainty,
+                    "relevant_context": llm_result.relevant_context,
+                    "relevant_memories": llm_result.relevant_memories,
+                    "error": None,
+                    "evidence_status": "llm_generated_not_verified",
+                }
+            else:
+                if llm_result is not None:
+                    llm_error = (
+                        llm_error
+                        or getattr(llm_result, "error", None)
+                        or "llm_decision_failed"
+                    )
+
+                decision = choose_action(
+                    agent=self.agents[recipient_id],
+                    available_actions=available_actions,
+                    relationship=relationship,
+                    rng=self.rng,
+                    context="response",
+                    communication_context=communication_context,
+                )
+
+                decision_provenance = {
+                    "source": "deterministic_fallback",
+                    "status": "fallback",
+                    "model": self.llm_model,
+                    "rationale": None,
+                    "uncertainty": None,
+                    "relevant_context": [],
+                    "relevant_memories": [],
+                    "error": llm_error or "llm_decision_failed",
+                    "evidence_status": "simulation_assumption",
+                }
+        else:
+            decision = choose_action(
+                agent=self.agents[recipient_id],
+                available_actions=available_actions,
+                relationship=relationship,
+                rng=self.rng,
+                context="response",
+                communication_context=communication_context,
+            )
 
         return {
             "responding_agent_id": recipient_id,
             "initiating_agent_id": speaker_id,
             "relationship": relationship,
-            "interaction_context": initiation_event.decision_basis.get(
-                "interaction_context"
-            ),
+            "interaction_context": interaction_context,
             "decision": decision,
+            "decision_context": decision_context,
+            "decision_provenance": decision_provenance,
         }
 
     def generate_response_message(
@@ -1203,14 +1330,20 @@ class EventDrivenSimulation:
         recipient_id = response_result["initiating_agent_id"]
         relationship = response_result["relationship"]
 
-        context = self.build_agent_context(
-            speaker_id,
-            recipient_id,
-            relationship,
-            response_result["interaction_context"],
-        )
+        context = response_result.get("decision_context")
 
-        if incoming_communication is not None:
+        if context is None:
+            context = self.build_agent_context(
+                speaker_id,
+                recipient_id,
+                relationship,
+                response_result["interaction_context"],
+            )
+
+        if (
+            incoming_communication is not None
+            and "incoming_communication" not in context
+        ):
             context["incoming_communication"] = {
                 "message": incoming_communication.intended_message,
                 "perceived_message": (
@@ -1286,6 +1419,7 @@ class EventDrivenSimulation:
                 action=decision["action"],
                 decision_basis={
                     "interaction_context": result["interaction_context"],
+                    "decision_provenance": result["decision_provenance"],
                     "probabilities": decision["probabilities"],
                     "factors": decision["decision_basis"],
                     "message_generation": {
@@ -1317,7 +1451,7 @@ class EventDrivenSimulation:
 
         response = self.generate_response_message(
             result,
-            communication_event.communication,
+            incoming_communication,
         )
 
         environment = self.generate_communication_environment()
@@ -1362,7 +1496,7 @@ class EventDrivenSimulation:
             "visual_support": assess_visual_support(
                 communication.environment,
             ),
-            "comprehension": "not_assessed",
+            "comprehension": response_outcome,
         }
 
         event = SimulationEvent(
@@ -1377,6 +1511,7 @@ class EventDrivenSimulation:
             action=decision["action"],
             decision_basis={
                 "interaction_context": result["interaction_context"],
+                "decision_provenance": result["decision_provenance"],
                 "probabilities": decision["probabilities"],
                 "factors": decision["decision_basis"],
                 "communication_assessment": communication_assessment,
@@ -1392,10 +1527,17 @@ class EventDrivenSimulation:
                     "model": interpreted.model if interpreted else None,
                     "comprehension_assessment": (
                         interpreted.comprehension_assessment
-                        if interpreted else None
+                        if interpreted is not None
+                        and interpreted.status == "interpreted"
+                        else "not_assessed"
                     ),
                     "error": interpreted.error if interpreted else None,
-                    "evidence_status": "llm_interpretation_not_verified",
+                    "evidence_status": (
+                        "llm_interpretation_not_verified"
+                        if interpreted is not None
+                        and interpreted.status == "interpreted"
+                        else "not_assessed"
+                    ),
                 },
             },
             description="The recipient responded to a conversation initiation.",

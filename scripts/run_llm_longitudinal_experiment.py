@@ -282,13 +282,17 @@ def main():
         "experience_assessment": (
             simulation_module.assess_communication_experience
         ),
+        "decision_generation": simulation_module.decide_agent_action,
     }
 
     def track_call(operation, original):
         def wrapper(*args, **kwargs):
             context = (
                 args[1] if len(args) > 1
-                else kwargs.get("interaction_context", {})
+                else kwargs.get(
+                    "decision_context",
+                    kwargs.get("interaction_context", {}),
+                )
             )
 
             try:
@@ -335,6 +339,17 @@ def main():
                         getattr(result, "assessment", None)
                     )
 
+                elif operation == "decision_generation":
+                    record["selected_action"] = getattr(
+                        result, "selected_action", None
+                    )
+                    record["decision_rationale"] = getattr(
+                        result, "decision_rationale", None
+                    )
+                    record["uncertainty"] = getattr(
+                        result, "uncertainty", None
+                    )
+
                 calls.append(record)
 
                 print(
@@ -371,6 +386,10 @@ def main():
         "experience_assessment",
         original_functions["experience_assessment"],
     )
+    simulation_module.decide_agent_action = track_call(
+        "decision_generation",
+        original_functions["decision_generation"],
+    )
 
     started_at = datetime.now().astimezone()
     started_clock = time.monotonic()
@@ -381,6 +400,9 @@ def main():
             start_time=START_TIME,
             random_seed=RANDOM_SEED,
             memory_path=str(MEMORY_PATH),
+            enable_llm_decisions=True,
+            llm_model=MODEL,
+            llm_timeout=TIMEOUT,
         )
 
         state_rows = snapshot_agents(agents, 0, START_TIME)
@@ -420,6 +442,9 @@ def main():
         simulation_module.assess_communication_experience = (
             original_functions["experience_assessment"]
         )
+        simulation_module.decide_agent_action = original_functions[
+            "decision_generation"
+        ]
 
     write_csv(
         OUTPUT_DIR / "agents.csv",
@@ -444,6 +469,7 @@ def main():
         "message_generation": "generated",
         "recipient_interpretation": "interpreted",
         "experience_assessment": "assessed",
+        "decision_generation": "decided",
     }
 
     for operation, expected_status in expected_statuses.items():
@@ -491,6 +517,8 @@ def main():
         "experiment_name": EXPERIMENT_NAME,
         "model": MODEL,
         "timeout_seconds": TIMEOUT,
+        "llm_decisions_enabled": True,
+        "decision_mode": "integrated",
         "random_seed": RANDOM_SEED,
         "start_time": START_TIME.isoformat(),
         "end_time": add_months(
@@ -571,23 +599,15 @@ def main():
     if not calls:
         raise RuntimeError("No real LLM calls were recorded.")
 
-    if not any(
-        call["operation"] == "message_generation"
-        for call in calls
-    ):
-        raise RuntimeError("Message generation was not exercised.")
-
-    if not any(
-        call["operation"] == "recipient_interpretation"
-        for call in calls
-    ):
-        raise RuntimeError("Recipient interpretation was not exercised.")
-
-    if not any(
-        call["operation"] == "experience_assessment"
-        for call in calls
-    ):
-        raise RuntimeError("Experience assessment was not exercised.")
+    for operation, expected_status in expected_statuses.items():
+        if not any(
+            call["operation"] == operation
+            and call["status"] == expected_status
+            for call in calls
+        ):
+            raise RuntimeError(
+                f"No successful LLM calls for {operation}."
+            )
 
     print("\nLONGITUDINAL LLM EXPERIMENT PASSED")
 

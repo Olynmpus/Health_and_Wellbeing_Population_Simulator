@@ -68,6 +68,32 @@ conditions. Its outputs represent the behaviour of the configured
 model. They must not be interpreted as empirical predictions or
 validated estimates of real-world population outcomes.
 
+## Release 0.2.0
+
+Version 0.2.0 introduces optional LLM-based agent action recommendations
+within the event-driven simulation.
+
+Key changes include:
+
+- Optional agent action recommendations using individual context and
+  recorded experiences.
+- Validation of proposed actions against the agent's available actions.
+- Deterministic fallback when LLM decisions fail or return invalid
+  responses.
+- Recording of decision provenance, including model, rationale and
+  uncertainty.
+- Improved recording of communication comprehension outcomes and
+  interpretation evidence status.
+- Expanded automated tests covering LLM decision-making and failure
+  handling.
+
+LLM decision-making is disabled by default. Model-generated decisions
+and interpretations remain unverified and do not establish empirical
+or behavioural validity.
+
+See the project documentation for implementation details and research
+limitations.
+
 ## Research and modelling principles
 
 ### Autonomous individual agents
@@ -369,27 +395,38 @@ Ollama. The model used for current integration testing is:
 
 `qwen3:1.7b`
 
-The LLM supports language-related tasks, including:
+The optional local language model integration supports several experimental tasks:
 
 -   Generating participant messages.
 -   Interpreting messages from the recipient's perspective.
 -   Assessing communication experiences.
+-   Recommending an agent's next interaction action using its available
+    context and recorded experiences.
 
-The language model is not the authoritative simulation engine.
-Python-based simulation components remain responsible for agent
-decisions, behavioural logic, state changes, relationship changes and
-execution of the healthcare system model.
+LLM-based decision-making is optional and is disabled by default. When
+enabled in a simulation experiment, the language model provides an
+advisory action recommendation. The simulation validates the proposed
+action against the actions available to the agent. Python-based
+simulation components remain responsible for controlling event
+execution, applying state changes, managing relationships and operating
+the healthcare system model.
 
-LLM-generated interpretations and assessments are model-generated
-outputs. They are not independently verified observations of actual
-comprehension, emotion, intention or experience.
+If an LLM call fails or returns an invalid or unavailable action, the
+simulation falls back to its deterministic decision process. The LLM
+does not directly apply simulation state changes.
 
-Structured output validation helps enforce expected response formats. It
-does not guarantee that the content is factually correct or accurately
-represents an agent's experience.
+LLM-generated messages, interpretations, assessments and decisions are
+model-generated outputs. They are not independently verified observations
+of actual comprehension, emotion, intention, experience or human
+behaviour.
+
+Structured output validation helps enforce expected response formats
+and permitted actions. It does not guarantee that generated content is
+factually correct, accurately represents an agent's experience or
+constitutes a behaviourally valid decision.
 
 LLM functionality is optional. Experiments that do not require
-LLM-generated content can operate without it.
+LLM-generated content or decisions can operate without it.
 
 ### Ollama configuration
 
@@ -403,7 +440,7 @@ on the Windows host and the simulator is running inside WSL, configure
 
 For example:
 
-``` bash
+```bash
 export OLLAMA_HOST="http://<windows-host-address>:11434"
 ```
 
@@ -411,14 +448,14 @@ The address can vary between WSL environments and should not be
 hard-coded into the project configuration. Confirm connectivity from WSL
 before running an LLM experiment:
 
-``` bash
+```bash
 curl "$OLLAMA_HOST/api/tags"
 ```
 
 The Ollama service must have the required model available. On the
 machine hosting Ollama, the model can be obtained with:
 
-``` bash
+```bash
 ollama pull qwen3:1.7b
 ```
 
@@ -701,10 +738,12 @@ Windows and the simulator runs in WSL, `OLLAMA_HOST` must point to
 the Windows host endpoint reachable from WSL.
 
 The smoke test exercises message generation, recipient interpretation
-and communication experience assessment. Successful structured
-responses demonstrate that the integration is functioning; they do
-not establish that the language model's interpretations or assessments
-are factually correct.
+and communication experience assessment. It does not test the
+LLM-based agent decision functionality used by the longitudinal
+experiment runner. Successful structured responses demonstrate that
+the tested integration functions are responding; they do not establish
+that the language model's interpretations or assessments are factually
+correct.
 
 ### Exploratory scale exercise
 
@@ -735,8 +774,9 @@ Important limitations include:
     further evidence and calibration.
 -   Simulated decisions are model outputs, not direct estimates of
     actual human behaviour.
--   LLM-generated interpretations and assessments are not independently
-    verified observations.
+-   LLM-generated interpretations, assessments and decision
+    recommendations are not independently verified observations or
+    validated measures of human behaviour.
 -   Modelled state variables should not be interpreted as clinical
     measurements.
 -   Social relationships and interaction patterns depend on the current
@@ -772,7 +812,9 @@ Implemented foundations include:
     components.
 -   Configurable interventions.
 -   Controlled behavioural and sensitivity experiments.
--   Optional local LLM integration.
+-   Optional local LLM integration for message generation,
+    interpretation, experience assessment and advisory agent action
+    recommendations.
 -   Automated tests and a read-only results dashboard.
 
 Further development and research work includes:

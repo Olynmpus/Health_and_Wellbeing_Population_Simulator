@@ -812,5 +812,175 @@ class TestCommunicationExperienceAssessment(unittest.TestCase):
 
         self.assertEqual(result.status, "failed")
         self.assertEqual(result.error, "timeout")
+
+    def test_rejects_non_finite_decision_timeout(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        for timeout in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(timeout=timeout):
+                with patch(
+                    "src.behaviour.llm_interpreter.urllib.request.urlopen"
+                ) as mock_urlopen:
+                    result = decide_agent_action(
+                        "PERSON-001",
+                        {},
+                        [
+                            "continue_interaction",
+                            "withdraw",
+                            "do_nothing",
+                        ],
+                        timeout=timeout,
+                    )
+
+                self.assertEqual(result.status, "failed")
+                self.assertEqual(result.error, "invalid_timeout")
+                mock_urlopen.assert_not_called()
+
+    def test_decides_permitted_action(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        response = {
+            "selected_action": "continue_interaction",
+            "decision_rationale": "The agent feels comfortable continuing.",
+            "relevant_context": ["communication confidence"],
+            "relevant_memories": ["previous positive interaction"],
+            "uncertainty": "moderate",
+        }
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(
+                json.dumps(response)
+            ),
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {"current_state": {"communication_confidence": 0.8}},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "decided")
+        self.assertEqual(
+            result.selected_action,
+            "continue_interaction",
+        )
+        self.assertEqual(result.uncertainty, "moderate")
+
+    def test_rejects_action_not_in_permitted_list(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        response = {
+            "selected_action": "schedule_appointment",
+            "decision_rationale": "The agent wants an appointment.",
+            "relevant_context": [],
+            "relevant_memories": [],
+            "uncertainty": "low",
+        }
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(
+                json.dumps(response)
+            ),
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.error, "invalid_selected_action")
+
+    def test_distinguishes_legitimate_do_nothing_decision(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        response = {
+            "selected_action": "do_nothing",
+            "decision_rationale": "The agent chooses not to respond.",
+            "relevant_context": ["uncertainty about the interaction"],
+            "relevant_memories": [],
+            "uncertainty": "high",
+        }
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(
+                json.dumps(response)
+            ),
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "decided")
+        self.assertEqual(result.selected_action, "do_nothing")
+
+    def test_handles_timeout(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            side_effect=TimeoutError,
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.error, "timeout")
+
+    def test_rejects_non_string_selected_action(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        response = {
+            "selected_action": ["withdraw"],
+            "decision_rationale": "Invalid action type.",
+            "relevant_context": [],
+            "relevant_memories": [],
+            "uncertainty": "low",
+        }
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(json.dumps(response)),
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.error, "invalid_selected_action")
+
+    def test_rejects_non_string_uncertainty(self):
+        from src.behaviour.llm_interpreter import decide_agent_action
+
+        response = {
+            "selected_action": "do_nothing",
+            "decision_rationale": "The agent chooses not to respond.",
+            "relevant_context": [],
+            "relevant_memories": [],
+            "uncertainty": ["high"],
+        }
+
+        with patch(
+            "src.behaviour.llm_interpreter.urllib.request.urlopen",
+            return_value=_mock_ollama_http_response(json.dumps(response)),
+        ):
+            result = decide_agent_action(
+                "PERSON-001",
+                {},
+                ["continue_interaction", "withdraw", "do_nothing"],
+            )
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.error, "invalid_uncertainty")
+
 if __name__ == "__main__":
     unittest.main()

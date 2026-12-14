@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software in research, please cite it as follows."
 title: "Health and Wellbeing Population Simulator"
-version: "0.1.0"
-date-released: "2026-12-11"
+version: "0.2.0"
+date-released: "2026-12-14"
 authors:
   - given-names: Jorge
     family-names: Mejia
