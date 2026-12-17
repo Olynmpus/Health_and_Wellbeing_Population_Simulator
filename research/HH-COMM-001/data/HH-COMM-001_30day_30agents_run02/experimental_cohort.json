@@ -1,0 +1,757 @@
+{
+  "design": "purposive_exploratory_cohort",
+  "population_representative": false,
+  "population_seed": 42,
+  "agents": [
+    {
+      "agent_id": "PERSON-000001",
+      "experimental_group": "moderate",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000002",
+      "experimental_group": "discordant",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000003",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000004",
+      "experimental_group": "mild",
+      "hearing_profile": "mild",
+      "measured_hearing_status": "mild",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000005",
+      "experimental_group": "moderate",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000006",
+      "experimental_group": "discordant",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "unable_to_hear",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000007",
+      "experimental_group": "severe_profound",
+      "hearing_profile": "profound",
+      "measured_hearing_status": "profound",
+      "self_reported_hearing_status": "a_lot_of_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000008",
+      "experimental_group": "mild",
+      "hearing_profile": "mild",
+      "measured_hearing_status": "mild",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000009",
+      "experimental_group": "self_reported_only",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "a_lot_of_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000010",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.3
+      }
+    },
+    {
+      "agent_id": "PERSON-000011",
+      "experimental_group": "moderate",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000012",
+      "experimental_group": "discordant",
+      "hearing_profile": "severe",
+      "measured_hearing_status": "severe",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000013",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000014",
+      "experimental_group": "severe_profound",
+      "hearing_profile": "profound",
+      "measured_hearing_status": "profound",
+      "self_reported_hearing_status": "unable_to_hear",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000015",
+      "experimental_group": "unknown_unassessed",
+      "hearing_profile": "not_assessed",
+      "measured_hearing_status": "not_assessed",
+      "self_reported_hearing_status": "not_asked",
+      "auditory_functional_status": "unknown",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.3
+      }
+    },
+    {
+      "agent_id": "PERSON-000016",
+      "experimental_group": "self_reported_only",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000017",
+      "experimental_group": "unknown_unassessed",
+      "hearing_profile": "unknown",
+      "measured_hearing_status": "unknown",
+      "self_reported_hearing_status": "unknown",
+      "auditory_functional_status": "unknown",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000018",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.3,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.7,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000019",
+      "experimental_group": "mild",
+      "hearing_profile": "mild",
+      "measured_hearing_status": "mild",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000020",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000021",
+      "experimental_group": "self_reported_only",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "unable_to_hear",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.5,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000022",
+      "experimental_group": "severe_profound",
+      "hearing_profile": "severe",
+      "measured_hearing_status": "severe",
+      "self_reported_hearing_status": "unable_to_hear",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.5,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.0
+      }
+    },
+    {
+      "agent_id": "PERSON-000023",
+      "experimental_group": "mild",
+      "hearing_profile": "mild",
+      "measured_hearing_status": "mild",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.3,
+        "conscientiousness": 0.9,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.5
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.1,
+        "help_seeking_intention": 0.3,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.3,
+        "frustration": 0.3
+      }
+    },
+    {
+      "agent_id": "PERSON-000024",
+      "experimental_group": "self_reported_only",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.1,
+        "openness_to_experience": 0.5,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000025",
+      "experimental_group": "unknown_unassessed",
+      "hearing_profile": "not_assessed",
+      "measured_hearing_status": "not_assessed",
+      "self_reported_hearing_status": "unsure",
+      "auditory_functional_status": "unknown",
+      "personality": {
+        "extraversion": 0.7,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.3,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.9,
+        "trust_in_services": 0.1,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.7,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.15
+      }
+    },
+    {
+      "agent_id": "PERSON-000026",
+      "experimental_group": "severe_profound",
+      "hearing_profile": "severe",
+      "measured_hearing_status": "severe",
+      "self_reported_hearing_status": "a_lot_of_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.1,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.5,
+        "trust_in_services": 0.9,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.3,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.5
+      }
+    },
+    {
+      "agent_id": "PERSON-000027",
+      "experimental_group": "mild",
+      "hearing_profile": "mild",
+      "measured_hearing_status": "mild",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "difficulty_reported",
+      "personality": {
+        "extraversion": 0.5,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.5,
+        "emotional_stability": 0.7,
+        "openness_to_experience": 0.9,
+        "personal_agency": 0.9
+      },
+      "initial_state": {
+        "communication_confidence": 0.7,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.1,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.5,
+        "frustration": 0.3
+      }
+    },
+    {
+      "agent_id": "PERSON-000028",
+      "experimental_group": "moderate",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.1,
+        "agreeableness": 0.9,
+        "conscientiousness": 0.7,
+        "emotional_stability": 0.9,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.1
+      },
+      "initial_state": {
+        "communication_confidence": 0.3,
+        "trust_in_services": 0.5,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.1,
+        "perceived_loneliness": 0.9,
+        "frustration": 0.05
+      }
+    },
+    {
+      "agent_id": "PERSON-000029",
+      "experimental_group": "no_identified_difficulty",
+      "hearing_profile": "normal",
+      "measured_hearing_status": "normal",
+      "self_reported_hearing_status": "no_difficulty",
+      "auditory_functional_status": "no_identified_difficulty",
+      "personality": {
+        "extraversion": 0.3,
+        "agreeableness": 0.5,
+        "conscientiousness": 0.1,
+        "emotional_stability": 0.3,
+        "openness_to_experience": 0.1,
+        "personal_agency": 0.7
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.3,
+        "perceived_support": 0.7,
+        "help_seeking_intention": 0.5,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.7,
+        "frustration": 0.3
+      }
+    },
+    {
+      "agent_id": "PERSON-000030",
+      "experimental_group": "moderate",
+      "hearing_profile": "moderate",
+      "measured_hearing_status": "moderate",
+      "self_reported_hearing_status": "some_difficulty",
+      "auditory_functional_status": "functional_difficulty_confirmed",
+      "personality": {
+        "extraversion": 0.9,
+        "agreeableness": 0.7,
+        "conscientiousness": 0.3,
+        "emotional_stability": 0.5,
+        "openness_to_experience": 0.7,
+        "personal_agency": 0.3
+      },
+      "initial_state": {
+        "communication_confidence": 0.1,
+        "trust_in_services": 0.7,
+        "perceived_support": 0.9,
+        "help_seeking_intention": 0.9,
+        "social_participation": 0.9,
+        "perceived_loneliness": 0.1,
+        "frustration": 0.3
+      }
+    }
+  ]
+}

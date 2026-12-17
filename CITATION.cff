@@ -1,10 +1,20 @@
 cff-version: 1.2.0
 message: "If you use this software in research, please cite it as follows."
 title: "Health and Wellbeing Population Simulator"
-version: "0.2.0"
-date-released: "2026-12-14"
+version: "0.3.0"
+date-released: "2026-12-17"
 authors:
   - given-names: Jorge
     family-names: Mejia
 license: MIT
 repository-code: "https://github.com/Olynmpus/Health_and_Wellbeing_Population_Simulator"
+preferred-citation:
+  type: article
+  title: "Exploring Communication and Social Interaction in Synthetic Populations: A Proof-of-Concept Study of Rule-Based and LLM-Mediated Communication"
+  authors:
+    - given-names: Jorge
+      family-names: Mejia
+  year: 2026
+  publisher: Zenodo
+  doi: "10.5281/zenodo.25311715"
+  notes: "Preprint, version 0.3."

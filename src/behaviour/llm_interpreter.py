@@ -3,6 +3,7 @@
 import json
 import subprocess
 import math
+import re
 from dataclasses import dataclass
 import os
 import shutil
@@ -61,6 +62,274 @@ ALL_COMMUNICATION_EXPERIENCE_METRICS = (
     + LLM_ASSESSMENT_METRICS
 )
 
+
+# Prompt controls for small local models. These are computational safeguards;
+# they do not determine messages, interpretations, or comprehension outcomes.
+PROMPT_VERSION = "HH-COMM-001-PROMPT-002"
+PROMPT_CONTEXT_CHAR_BUDGET = 3600
+PROMPT_MAX_CHAR_BUDGET = 5600
+PROMPT_NUM_CTX = 2048
+GENERATION_NUM_PREDICT = 100
+INTERPRETATION_NUM_PREDICT = 150
+MAX_RELEVANT_HISTORY_EVENTS = 3
+
+_HISTORY_STOPWORDS = {
+    "about", "after", "again", "also", "because", "been", "being", "could",
+    "does", "doing", "from", "have", "into", "just", "more", "most", "only",
+    "other", "same", "some", "than", "that", "their", "them", "then", "there",
+    "these", "they", "this", "those", "through", "under", "very", "what",
+    "when", "where", "which", "while", "with", "would", "your", "agent",
+    "participant", "message", "interaction", "communication", "event",
+}
+
+
+def _text_terms(value):
+    """Extract useful lexical terms for lightweight memory retrieval."""
+    if isinstance(value, dict):
+        parts = []
+        for key, item in value.items():
+            # Keys often identify the meaning of terse event values.
+            parts.append(str(key))
+            parts.append(_text_terms(item))
+        return " ".join(parts)
+    if isinstance(value, (list, tuple)):
+        return " ".join(_text_terms(item) for item in value)
+    if isinstance(value, str):
+        return value
+    return ""
+
+
+def _history_relevance_terms(context, received_message=None):
+    anchors = [
+        context.get("interaction_context"),
+        context.get("incoming_communication"),
+        context.get("communication_repair"),
+        context.get("communication_environment"),
+        received_message,
+    ]
+    text = " ".join(_text_terms(item) for item in anchors if item is not None)
+    terms = {
+        term.lower()
+        for term in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text)
+        if term.lower() not in _HISTORY_STOPWORDS
+    }
+    return terms
+
+
+def _select_relevant_history(history, context, received_message=None, limit=None):
+    """
+    Lightweight retrieval over already-retrieved episodic memories.
+
+    This is deliberately not a new embedding/RAG model: it ranks existing
+    records using lexical overlap with the current situation, uses recency
+    as a tie-breaker, and returns selected records in their original order.
+    The LLM remains responsible for interpreting the selected evidence.
+    """
+    if not isinstance(history, list) or not history:
+        return []
+
+    limit = limit or MAX_RELEVANT_HISTORY_EVENTS
+    terms = _history_relevance_terms(context, received_message)
+    ranked = []
+    total = len(history)
+
+    for index, event in enumerate(history):
+        event_terms = {
+            term.lower()
+            for term in re.findall(
+                r"[A-Za-z][A-Za-z0-9_-]{2,}", _text_terms(event)
+            )
+            if term.lower() not in _HISTORY_STOPWORDS
+        }
+        overlap = len(terms.intersection(event_terms))
+        recency = (index + 1) / total
+        # Relevance dominates; recency breaks ties and retains continuity.
+        score = overlap + (0.20 * recency)
+        ranked.append((score, index, event))
+
+    selected = sorted(ranked, key=lambda item: (item[0], item[1]), reverse=True)[:limit]
+    selected_indices = sorted(item[1] for item in selected)
+    return [history[index] for index in selected_indices]
+
+
+def _compact_nested(value, depth=0, string_limit=420):
+    """Bound nested context without altering protected current messages."""
+    if depth >= 5:
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            return value
+        return str(value)[:string_limit]
+
+    if isinstance(value, dict):
+        compact = {}
+        for key, item in value.items():
+            # Drop empty values and implementation-only identifiers.
+            if item is None or key in {"agent_id", "simulation_time"}:
+                continue
+            protected = key in {
+                "message", "original_message", "repair_message",
+                "received_message", "perceived_message", "interpretation",
+            }
+            compact[key] = _compact_nested(
+                item,
+                depth + 1,
+                string_limit if not protected else max(string_limit, 5000),
+            )
+        return compact
+
+    if isinstance(value, (list, tuple)):
+        return [
+            _compact_nested(item, depth + 1, string_limit)
+            for item in value[:8]
+        ]
+
+    if isinstance(value, str):
+        return value if len(value) <= string_limit else value[:string_limit] + "…"
+
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+
+    return str(value)[:string_limit]
+
+
+def _compact_communication_context(interaction_context, purpose, received_message=None):
+    """
+    Build a task-specific context while retaining relevant historical evidence.
+
+    Recipient interpretation preserves the existing exclusion of explicit
+    demographic/hearing labels. Functional communication preferences remain.
+    """
+    context = interaction_context
+    agent = context.get("agent", {})
+    if not isinstance(agent, dict):
+        agent = {}
+    profile = agent.get("profile", {})
+    if not isinstance(profile, dict):
+        profile = {}
+    state = agent.get("state", {})
+    if not isinstance(state, dict):
+        state = {}
+
+    compact_profile = {}
+    profile_fields = (
+        "role",
+        "communication_profile",
+        "individual_characteristics",
+        "hearing_profile",
+        "auditory_functional_status",
+    )
+    for field in profile_fields:
+        if field in profile:
+            compact_profile[field] = profile[field]
+
+    if purpose == "recipient_interpretation":
+        # Preserve the established recipient-context policy.
+        compact_profile.pop("hearing_profile", None)
+        compact_profile.pop("auditory_functional_status", None)
+        compact_profile.pop("age_group", None)
+
+    compact_agent = {
+        "profile": _compact_nested(compact_profile),
+        "state": _compact_nested(state),
+    }
+    if agent.get("recent_communication_demand") is not None:
+        compact_agent["recent_communication_demand"] = _compact_nested(
+            agent["recent_communication_demand"]
+        )
+
+    history = agent.get("recent_history", [])
+    compact_agent["recent_history"] = _compact_nested(
+        _select_relevant_history(history, context, received_message)
+    )
+
+    result = {"agent": compact_agent}
+
+    other = context.get("other_participant")
+    if isinstance(other, dict):
+        # Role is useful; identifiers do not help the model communicate.
+        if other.get("role") is not None:
+            result["other_participant"] = {"role": other["role"]}
+
+    relationship = context.get("relationship")
+    if relationship is not None:
+        result["relationship"] = _compact_nested(relationship)
+
+    situational = context.get("interaction_context")
+    if situational is not None:
+        result["interaction_context"] = _compact_nested(situational)
+
+    # Preserve response/repair intent and environmental conditions when
+    # supplied at the top level by existing call sites.
+    for key in (
+        "incoming_communication",
+        "communication_repair",
+        "communication_environment",
+    ):
+        if context.get(key) is not None:
+            result[key] = _compact_nested(context[key])
+
+    return result
+
+
+def _bounded_context_json(context, purpose, received_message=None):
+    """Serialize a compact context within a hard character budget."""
+    compact = _compact_communication_context(
+        context, purpose, received_message=received_message
+    )
+
+    def serialise():
+        return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+
+    encoded = serialise()
+    # Reduce historical payload first; do not truncate the current message,
+    # repair instructions, or the selected profile/state fields.
+    history = compact.get("agent", {}).get("recent_history", [])
+    while len(encoded) > PROMPT_CONTEXT_CHAR_BUDGET and history:
+        history.pop(0)
+        encoded = serialise()
+
+    if len(encoded) > PROMPT_CONTEXT_CHAR_BUDGET:
+        # Remove lower-priority personality detail before essential context.
+        profile = compact.get("agent", {}).get("profile", {})
+        profile.pop("individual_characteristics", None)
+        encoded = serialise()
+
+    if len(encoded) > PROMPT_CONTEXT_CHAR_BUDGET:
+        # Preserve exact message/repair content; fail visibly rather than
+        # silently truncate evidence or change the communication task.
+        raise ValueError(
+            f"context_exceeds_budget:{len(encoded)}>"
+            f"{PROMPT_CONTEXT_CHAR_BUDGET}"
+        )
+
+    return encoded, compact
+
+
+def _prompt_within_budget(prompt):
+    """Return whether a complete prompt fits the configured hard limit."""
+    return len(prompt) <= PROMPT_MAX_CHAR_BUDGET
+
+
+def _prompt_metadata(prompt, api_result, compact_context=None):
+    """Compact diagnostic metadata; no semantic decision is made here."""
+    agent = compact_context.get("agent", {}) if isinstance(compact_context, dict) else {}
+    profile = agent.get("profile", {}) if isinstance(agent, dict) else {}
+    return {
+        "prompt_version": PROMPT_VERSION,
+        "prompt_chars": len(prompt),
+        # Conservative estimate only; Ollama's prompt_eval_count is authoritative.
+        "estimated_prompt_tokens": math.ceil(len(prompt) / 3.5),
+        "context_history_events": len(agent.get("recent_history", [])),
+        "context_profile_fields": sorted(profile.keys()),
+        "prompt_eval_count": api_result.get("prompt_eval_count"),
+        "eval_count": api_result.get("eval_count"),
+        "total_duration_ns": api_result.get("total_duration"),
+        "load_duration_ns": api_result.get("load_duration"),
+        "prompt_eval_duration_ns": api_result.get("prompt_eval_duration"),
+        "eval_duration_ns": api_result.get("eval_duration"),
+    }
+
+
+
 @dataclass(frozen=True)
 class InterpretationResult:
     text: str | None
@@ -74,6 +343,7 @@ class MessageGenerationResult:
     model: str
     status: str
     error: str | None = None
+    diagnostics: dict | None = None
 
 @dataclass(frozen=True)
 class RecipientInterpretationResult:
@@ -83,6 +353,7 @@ class RecipientInterpretationResult:
     model: str
     status: str
     error: str | None = None
+    diagnostics: dict | None = None
 
 @dataclass(frozen=True)
 class CommunicationExperienceAssessmentResult:
@@ -337,16 +608,15 @@ def generate_message(
         raise ValueError("timeout must be a finite number greater than zero.")
 
     try:
-        context_json = json.dumps(
-            interaction_context,
-            ensure_ascii=False,
+        context_json, compact_context = _bounded_context_json(
+            interaction_context, "generation"
         )
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
         return MessageGenerationResult(
             text=None,
             model=model,
             status="failed",
-            error="context_serialization_failed",
+            error=f"context_compaction_failed:{error}",
         )
 
     # The simulation already marks response and repair contexts explicitly.
@@ -433,6 +703,14 @@ def generate_message(
         f"Context: {context_json}"
     )
 
+    if not _prompt_within_budget(prompt):
+        return MessageGenerationResult(
+            text=None,
+            model=model,
+            status="failed",
+            error=f"prompt_exceeds_budget:{len(prompt)}>{PROMPT_MAX_CHAR_BUDGET}",
+        )
+
     ollama_host = os.environ.get(
         "OLLAMA_HOST",
         "http://127.0.0.1:11434",
@@ -446,6 +724,10 @@ def generate_message(
         "stream": False,
         "format": "json",
         "think": False,
+        "options": {
+            "num_ctx": PROMPT_NUM_CTX,
+            "num_predict": GENERATION_NUM_PREDICT,
+        },
     }
 
     request = urllib.request.Request(
@@ -556,6 +838,7 @@ def generate_message(
         text=message.strip(),
         model=model,
         status="generated",
+        diagnostics=_prompt_metadata(prompt, api_result, compact_context),
     )
 
 
@@ -588,21 +871,28 @@ def interpret_recipient_message(
     ):
         raise ValueError("timeout must be a finite number greater than zero.")
 
-    context = {
-        "recipient_context": interaction_context,
-        "received_message": message,
-    }
-
     try:
-        context_json = json.dumps(context, ensure_ascii=False)
-    except (TypeError, ValueError):
+        compact_context_json, compact_context = _bounded_context_json(
+            interaction_context,
+            "recipient_interpretation",
+            received_message=message,
+        )
+        context = {
+            "recipient_context": json.loads(compact_context_json),
+            # The received message is preserved exactly, never truncated.
+            "received_message": message,
+        }
+        context_json = json.dumps(
+            context, ensure_ascii=False, separators=(",", ":")
+        )
+    except (TypeError, ValueError) as error:
         return RecipientInterpretationResult(
             perceived_message=None,
             interpretation=None,
             comprehension_assessment=None,
             model=model,
             status="failed",
-            error="context_serialization_failed",
+            error=f"context_compaction_failed:{error}",
         )
 
     prompt = (
@@ -624,6 +914,12 @@ def interpret_recipient_message(
         "This is a tentative interpretation, not a verified measurement. "
         f"Context: {context_json}"
     )
+
+    if not _prompt_within_budget(prompt):
+        return RecipientInterpretationResult(
+            None, None, None, model, "failed",
+            f"prompt_exceeds_budget:{len(prompt)}>{PROMPT_MAX_CHAR_BUDGET}",
+        )
 
     ollama_host = os.environ.get(
         "OLLAMA_HOST",
@@ -663,6 +959,10 @@ def interpret_recipient_message(
         "stream": False,
         "format": response_schema,
         "think": False,
+        "options": {
+            "num_ctx": PROMPT_NUM_CTX,
+            "num_predict": INTERPRETATION_NUM_PREDICT,
+        },
     }
 
     request = urllib.request.Request(
@@ -766,6 +1066,7 @@ def interpret_recipient_message(
         comprehension_assessment=comprehension,
         model=model,
         status="interpreted",
+        diagnostics=_prompt_metadata(prompt, api_result, compact_context),
     )
 
 

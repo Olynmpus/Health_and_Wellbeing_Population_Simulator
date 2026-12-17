@@ -1,0 +1,7 @@
+event_type,vader_class,count
+communication_initiation,negative,15
+communication_initiation,neutral,87
+communication_initiation,positive,251
+communication_repair,negative,2
+communication_repair,neutral,8
+communication_repair,positive,34

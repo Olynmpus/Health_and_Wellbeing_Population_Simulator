@@ -2,25 +2,26 @@
 
 ## Project purpose
 
+*An agent-based simulation framework for exploring how individual
+decisions and interactions shape health, wellbeing and population-level
+outcomes.*
+
 The Health and Wellbeing Population Simulator is an experimental
-research platform for modelling healthcare systems and exploring
-**emergent population behaviour arising from individual decisions and
-interactions**.
+research framework for investigating **emergent population behaviour
+arising from individual decisions and interactions**.
 
-Rather than treating a population as a collection of averages or
-assuming that everyone responds in the same way, the simulator models a
-population of individual synthetic agents. Each agent has its own
-characteristics, circumstances, needs, goals, preferences and
-objectives. Agents make decisions based on their individual situations,
-available opportunities, previous experiences and interactions with
-other people and services.
+The framework models populations as collections of individual synthetic
+agents. Each agent has its own characteristics, circumstances, needs,
+goals, relationships, experiences and changing internal states. Agents
+make decisions based on their individual situations, available
+opportunities, previous experiences and interactions with other people
+and their surrounding environment.
 
-As agents interact with one another and their surrounding environment,
-their individual decisions and experiences can influence subsequent
-behaviour. Over time, these interactions can produce broader
-population-level patterns that emerge from the behaviour of the
-individual agents. The purpose is to explore how these patterns develop
-and how they may change under different conditions.
+As agents interact with one another and their environment, individual
+decisions and experiences can influence subsequent behaviour. Over
+time, these interactions can produce broader population-level patterns.
+The framework provides an experimental setting for exploring how these
+patterns develop and how they may change under different conditions.
 
 The project is **not intended to simulate or forecast the Australian
 population**. Australian demographic, health and service-related data
@@ -55,11 +56,13 @@ to reduced access, increased costs, fewer opportunities or changes in
 available support, and how these responses may develop through
 accumulated experiences and social interactions.
 
-The initial implementation focuses on hearing healthcare. The
-underlying modelling approach is intended to be adaptable to other
-healthcare systems after appropriate configuration of system
-structures, service pathways, funding arrangements and relevant
-individual characteristics.
+The initial implemented application domain is hearing healthcare.
+This provides a practical setting for developing and examining the
+framework's agent, communication, interaction, experience and service
+modelling capabilities. The broader framework is intended to support
+research across health and wellbeing domains, subject to the
+configuration and development of appropriate domain-specific
+characteristics, environments, services and evidence.
 
 The simulator is an exploratory, hypothesis-testing environment. It
 provides a means of investigating possible behavioural responses and
@@ -67,6 +70,27 @@ emergent population-level patterns under defined experimental
 conditions. Its outputs represent the behaviour of the configured
 model. They must not be interpreted as empirical predictions or
 validated estimates of real-world population outcomes.
+
+## Release 0.3.0
+
+Version 0.3.0 adds the paired communication experiment and its
+reproducible research package.
+
+Key changes include:
+
+- Paired deterministic-control and LLM-mediated communication
+  experiment implementation.
+- Updated communication experience assessment and interpretation
+  handling.
+- Reproducible HH-COMM-001 Run02 execution record, experimental
+  data and descriptive analysis.
+- Scripts and dependencies for reproducing the published analysis.
+- Updated software citation metadata and research publication links.
+
+The included Run02 is a single paired exploratory experiment. It does
+not establish causal effects or population-level predictions. The
+deterministic control uses a fixed message and fixed misunderstanding
+interpretation; it is not a neutral behavioural baseline.
 
 ## Release 0.2.0
 
@@ -123,11 +147,11 @@ healthcare providers. Interactions can influence communication,
 perceived support, trust, relationships, decisions and subsequent
 behaviour.
 
-The broader research objective is to examine how social relationships
-and interaction networks develop and influence individual responses to
-healthcare system conditions. The extent to which network formation and
-growth are implemented should be distinguished from this longer-term
-research objective.
+Social relationships and configured interaction networks can
+influence individual responses. More complete modelling of autonomous
+social network formation and development remains a research objective;
+it should not be assumed to be demonstrated by the current
+implementation.
 
 ### Healthcare system as an experimental environment
 
@@ -277,10 +301,34 @@ experienced differently by different participants. Each agent maintains
 its own interpretation and experience history rather than relying on a
 single shared account of an event.
 
-The memory model records individual events and supports retrieval of
-relevant historical information. Memory retrieval is intended to be
-selective and context-sensitive; older experiences are not automatically
-treated as forgotten.
+### Agent memory and experience retrieval
+
+The simulator uses a SQLite-backed memory store to persist individual
+agent interaction events. Records can include messages, interpretations,
+outcomes, participant identifiers, experience information and
+additional structured event details.
+
+The memory store supports chronological history retrieval and
+context-sensitive retrieval. Relevant historical records are ranked
+using several signals:
+
+-   Recency of the recorded experience.
+-   Whether the event involved the current interaction partner.
+-   Lexical overlap with the current interaction context.
+-   Recorded communication difficulties, such as clarification,
+    repetition, missed information and repair.
+-   Qualified assessments indicating a potentially unresolved
+    communication need.
+
+Retrieval returns a bounded selection of records together with
+selection metadata, including candidate and selected counts, event
+identifiers, scoring parameters and reasons for selection. Retrieved
+records are returned in chronological order. Retrieval does not delete
+or rewrite the stored history.
+
+These mechanisms allow previous experiences to inform later
+interactions without supplying the complete history to every
+behavioural or language-model operation.
 
 Experience and relationship models include state variables such as
 communication confidence, trust, perceived support, help-seeking
@@ -395,13 +443,66 @@ Ollama. The model used for current integration testing is:
 
 `qwen3:1.7b`
 
-The optional local language model integration supports several experimental tasks:
+The optional local language model integration supports several
+experimental tasks:
 
 -   Generating participant messages.
 -   Interpreting messages from the recipient's perspective.
 -   Assessing communication experiences.
 -   Recommending an agent's next interaction action using its available
     context and recorded experiences.
+
+### Context preparation for local models
+
+The interpreter prepares task-specific context before sending requests
+to a local model. It selects relevant agent information, relationship
+and situational context, communication details and a bounded selection
+of historical experiences.
+
+Historical records are ranked using lexical overlap with the current
+interaction, with recency used to help preserve continuity. The
+interpreter then compacts nested context, removes lower-priority
+information and serialises the result as compact JSON.
+
+The current implementation defines these controls:
+
+-   Maximum context payload: 3,600 characters.
+-   Maximum complete prompt: 5,600 characters.
+-   Ollama context setting: 2,048 tokens.
+-   Maximum historical events selected by the interpreter: 3.
+-   Generation output limit: 100 tokens.
+-   Recipient interpretation output limit: 150 tokens.
+
+These are implementation settings, not universal model requirements.
+If essential context still exceeds the configured budget, the
+interpreter reports a failure rather than silently truncating the
+communication task. During recipient interpretation, the actual
+received message is preserved separately and is not truncated by the
+context-compaction process.
+
+The interpreter uses structured JSON responses, validates returned
+fields and records diagnostic information such as prompt size, model
+token counts and execution timings when provided by Ollama. These
+controls help manage resource use and response consistency; they do not
+guarantee semantic accuracy.
+
+### Relationship between memory and the language model
+
+SQLite provides persistent storage and retrieval of agent experiences.
+The language-model interpreter does not use SQL to reason over the
+database. Instead, the simulation retrieves relevant records and
+supplies them as structured context to the interpreter.
+
+This separates persistent memory management from language-model
+context preparation. The model receives a bounded representation of
+selected experiences rather than direct access to the database.
+
+The retrieval and context-compaction methods use conventional database,
+ranking and prompt-management techniques. Their role is to make
+individual experience history usable within the resource constraints
+of a small local model.
+
+### Model responsibilities and simulation control
 
 LLM-based decision-making is optional and is disabled by default. When
 enabled in a simulation experiment, the language model provides an
@@ -747,10 +848,10 @@ correct.
 
 ### Exploratory scale exercise
 
-A development scale exercise used 1,000 synthetic agents and completed
-six full simulated months. The run was originally configured for twelve
-months but was deliberately interrupted after six months. It must not
-be described as a completed twelve-month run.
+An exploratory development scale exercise used 1,000 synthetic
+agents. The run was configured for twelve months but was interrupted
+during the sixth simulated month. It was not a completed twelve-month
+run or a completed six-month validation exercise.
 
 Controlled deterministic replacements were used for LLM-related
 responses during this exercise. The run assessed software operation
@@ -830,23 +931,40 @@ Further development and research work includes:
 -   Independent evaluation and validation of model assumptions and
     outputs.
 
-The long-term objective is to establish a flexible experimental platform
-capable of investigating how healthcare system structures and changing
-conditions influence individual behaviour, social interaction, access to
-care and longer-term outcomes.
+The long-term objective is to establish a flexible experimental
+platform for investigating how individual decisions and interactions
+within changing social, service and environmental conditions shape
+individual experiences and broader population-level outcomes across
+health and wellbeing domains.
 
 ## Project philosophy
 
-The healthcare system is not treated as a static service that
-individuals simply enter and use.
+Individuals are not treated as interchangeable units or as passive
+recipients of services. Each agent has its own circumstances, needs,
+objectives, experiences and relationships.
 
-It is an environment that creates constraints, opportunities, incentives
-and barriers. Individuals respond to that environment according to their
-own needs, circumstances, objectives, experiences and relationships.
+Social, service and environmental conditions create constraints,
+opportunities, incentives and barriers. Individuals respond to these
+conditions in different ways. Their decisions and interactions can
+influence one another and produce broader patterns over time.
 
-The behaviour of the overall system emerges from the interactions
-between these individuals and the healthcare environment.
+**The central research question is how individual decisions and
+interactions, occurring within changing social and service environments,
+combine to shape individual experiences and broader population-level
+outcomes.**
 
-**The central research question is not simply how a healthcare system
-delivers services, but how people independently respond, adapt and
-interact when the conditions of that system change.**
+## Associated research publication
+
+The simulator has been used in the proof-of-concept study below, which
+examines rule-based and LLM-mediated communication and social interaction
+in synthetic populations.
+
+Mejia, J. (2026). *Exploring Communication and Social Interaction in
+Synthetic Populations: A Proof-of-Concept Study of Rule-Based and
+LLM-Mediated Communication* (Version 0.3). Zenodo.
+
+https://doi.org/10.5281/zenodo.25311715
+
+The publication reports an exploratory experiment. Its findings should
+be interpreted in the context of the study design and limitations
+described in the preprint.

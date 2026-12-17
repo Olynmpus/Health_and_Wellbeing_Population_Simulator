@@ -1,0 +1,30 @@
+{
+  "experiment": "HH-COMM-001",
+  "run": "research/HH-COMM-001/data/HH-COMM-001_30day_30agents_run02",
+  "analysis_output": "research/HH-COMM-001/analysis/HH-COMM-001_revised",
+  "script": "scripts/revise_communication_figures.py",
+  "input_sha256": {
+    "deterministic_control/events.jsonl": "2ea86a9fba124fe616874e76ec71c3dffb106e7b603a602c80ccb879ded899a2",
+    "llm_communication/events.jsonl": "f225795d870d2bd247f7f559de31d234e4beeeead7d4a6e167186379088dc6dc"
+  },
+  "network_metrics": [
+    {
+      "arm": "Deterministic",
+      "agents": 30,
+      "connections": 50,
+      "isolates": 1,
+      "mean_degree": 3.3333333333333335,
+      "maximum_degree": 7
+    },
+    {
+      "arm": "LLM",
+      "agents": 30,
+      "connections": 48,
+      "isolates": 2,
+      "mean_degree": 3.2,
+      "maximum_degree": 7
+    }
+  ],
+  "sentiment_method": "VADER compound polarity",
+  "generated_at": "2026-12-17T16:59:44.289170"
+}

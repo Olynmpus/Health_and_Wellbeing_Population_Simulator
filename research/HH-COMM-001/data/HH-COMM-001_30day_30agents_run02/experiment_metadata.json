@@ -1,0 +1,36 @@
+{
+  "experiment_id": "HH-PAIRED-COMM-001",
+  "experiment_name": "Paired Deterministic-versus-LLM Communication Comparison",
+  "population_size": 30,
+  "days": 30,
+  "end_time": "2026-01-31T00:00:00",
+  "seed": 42,
+  "start_time": "2026-01-01T00:00:00",
+  "initial_population_relationship_sha256": "f1f3976e78c9cda150ae8da2cc410a1ead3e9ec90b20d30d7ad3e3df4ff4fe15",
+  "workload_estimate": {
+    "directed_relationship_records": 110,
+    "scheduled_unordered_pairs": 55,
+    "sum_retained_interactions_per_month": 760.0,
+    "minimum_pair_frequency": 0.0,
+    "maximum_pair_frequency": 51.0
+  },
+  "population_generation_seconds": 0.02,
+  "model": "qwen3:1.7b",
+  "timeout_seconds": 120,
+  "arms": [
+    "deterministic_control",
+    "llm_communication"
+  ],
+  "action_decisions": "Python decision model in both arms",
+  "pairing_note": "Both arms share identical initial agents and relationships. Random streams may diverge after interactions because communication pathways consume random values differently.",
+  "evidence_limitations": [
+    "Synthetic population, not a representation or forecast.",
+    "One paired run, not a replicated statistical experiment.",
+    "LLM assessments are unverified model outputs.",
+    "Deterministic control imposes a fixed message and misunderstanding; it is not a neutral behavioural baseline."
+  ],
+  "population_seed": 42,
+  "population_design": "purposive_exploratory_cohort",
+  "population_representative": false,
+  "experimental_cohort_file": "experimental_cohort.json"
+}

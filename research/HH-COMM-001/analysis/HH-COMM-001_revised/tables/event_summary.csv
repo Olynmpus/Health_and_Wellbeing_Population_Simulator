@@ -1,0 +1,11 @@
+arm,event_type,count
+Deterministic,clarification_decision,316
+Deterministic,communication_initiation,316
+Deterministic,communication_repair,140
+Deterministic,communication_response,445
+Deterministic,repair_decision,197
+LLM,clarification_decision,353
+LLM,communication_initiation,353
+LLM,communication_repair,44
+LLM,communication_response,570
+LLM,repair_decision,75

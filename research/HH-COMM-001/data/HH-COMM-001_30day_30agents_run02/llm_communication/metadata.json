@@ -1,0 +1,18 @@
+{
+  "arm": "llm_communication",
+  "condition": "LLM message generation and recipient interpretation; experience assessment disabled",
+  "population_size": 30,
+  "random_seed": 42,
+  "days_requested": 30,
+  "start_time": "2026-01-01T00:00:00",
+  "llm_enabled": true,
+  "llm_model": "qwen3:1.7b",
+  "llm_timeout_seconds": 120,
+  "llm_action_decisions": false,
+  "evidence_status": {
+    "population": "simulation_assumption",
+    "relationship_network": "simulation_assumption",
+    "llm_assessments": "disabled_by_design"
+  },
+  "started_at": "2026-12-16T06:23:29.242140+00:00"
+}

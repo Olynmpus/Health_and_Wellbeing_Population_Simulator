@@ -1,0 +1,11 @@
+arm,action,count,percentage
+Deterministic,repeat_information,33,16.751269035532996
+Deterministic,decline_repair,37,18.781725888324875
+Deterministic,provide_written_information,55,27.918781725888326
+Deterministic,rephrase_information,52,26.39593908629442
+Deterministic,do_nothing,20,10.152284263959391
+LLM,provide_written_information,18,24.0
+LLM,decline_repair,18,24.0
+LLM,rephrase_information,12,16.0
+LLM,repeat_information,14,18.666666666666668
+LLM,do_nothing,13,17.333333333333336

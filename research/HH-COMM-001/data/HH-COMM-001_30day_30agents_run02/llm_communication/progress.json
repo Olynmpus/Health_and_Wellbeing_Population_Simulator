@@ -1,0 +1,308 @@
+{
+  "status": "completed",
+  "days_completed": 30,
+  "days_requested": 30,
+  "daily_results": [
+    {
+      "day": 1,
+      "simulation_time": "2026-01-02T00:00:00",
+      "cumulative_events": 48,
+      "cumulative_llm_calls": 44,
+      "successful_calls": 43,
+      "failed_calls": 1,
+      "day_runtime_seconds": 446.05,
+      "completed_at": "2026-12-16T06:30:55.319370+00:00"
+    },
+    {
+      "day": 2,
+      "simulation_time": "2026-01-03T00:00:00",
+      "cumulative_events": 83,
+      "cumulative_llm_calls": 78,
+      "successful_calls": 77,
+      "failed_calls": 1,
+      "day_runtime_seconds": 314.57,
+      "completed_at": "2026-12-16T06:36:09.895391+00:00"
+    },
+    {
+      "day": 3,
+      "simulation_time": "2026-01-04T00:00:00",
+      "cumulative_events": 110,
+      "cumulative_llm_calls": 100,
+      "successful_calls": 99,
+      "failed_calls": 1,
+      "day_runtime_seconds": 193.95,
+      "completed_at": "2026-12-16T06:39:23.850081+00:00"
+    },
+    {
+      "day": 4,
+      "simulation_time": "2026-01-05T00:00:00",
+      "cumulative_events": 150,
+      "cumulative_llm_calls": 150,
+      "successful_calls": 149,
+      "failed_calls": 1,
+      "day_runtime_seconds": 448.8,
+      "completed_at": "2026-12-16T06:46:52.653838+00:00"
+    },
+    {
+      "day": 5,
+      "simulation_time": "2026-01-06T00:00:00",
+      "cumulative_events": 211,
+      "cumulative_llm_calls": 204,
+      "successful_calls": 203,
+      "failed_calls": 1,
+      "day_runtime_seconds": 453.28,
+      "completed_at": "2026-12-16T06:54:25.944256+00:00"
+    },
+    {
+      "day": 6,
+      "simulation_time": "2026-01-07T00:00:00",
+      "cumulative_events": 281,
+      "cumulative_llm_calls": 273,
+      "successful_calls": 272,
+      "failed_calls": 1,
+      "day_runtime_seconds": 552.03,
+      "completed_at": "2026-12-16T07:03:37.978255+00:00"
+    },
+    {
+      "day": 7,
+      "simulation_time": "2026-01-08T00:00:00",
+      "cumulative_events": 309,
+      "cumulative_llm_calls": 296,
+      "successful_calls": 295,
+      "failed_calls": 1,
+      "day_runtime_seconds": 194.62,
+      "completed_at": "2026-12-16T07:06:52.602783+00:00"
+    },
+    {
+      "day": 8,
+      "simulation_time": "2026-01-09T00:00:00",
+      "cumulative_events": 350,
+      "cumulative_llm_calls": 340,
+      "successful_calls": 339,
+      "failed_calls": 1,
+      "day_runtime_seconds": 340.36,
+      "completed_at": "2026-12-16T07:12:32.971441+00:00"
+    },
+    {
+      "day": 9,
+      "simulation_time": "2026-01-10T00:00:00",
+      "cumulative_events": 383,
+      "cumulative_llm_calls": 371,
+      "successful_calls": 369,
+      "failed_calls": 2,
+      "day_runtime_seconds": 258.86,
+      "completed_at": "2026-12-16T07:16:51.833466+00:00"
+    },
+    {
+      "day": 10,
+      "simulation_time": "2026-01-11T00:00:00",
+      "cumulative_events": 436,
+      "cumulative_llm_calls": 411,
+      "successful_calls": 409,
+      "failed_calls": 2,
+      "day_runtime_seconds": 325.96,
+      "completed_at": "2026-12-16T07:22:17.796096+00:00"
+    },
+    {
+      "day": 11,
+      "simulation_time": "2026-01-12T00:00:00",
+      "cumulative_events": 470,
+      "cumulative_llm_calls": 441,
+      "successful_calls": 439,
+      "failed_calls": 2,
+      "day_runtime_seconds": 243.49,
+      "completed_at": "2026-12-16T07:26:21.288572+00:00"
+    },
+    {
+      "day": 12,
+      "simulation_time": "2026-01-13T00:00:00",
+      "cumulative_events": 542,
+      "cumulative_llm_calls": 515,
+      "successful_calls": 511,
+      "failed_calls": 4,
+      "day_runtime_seconds": 682.9,
+      "completed_at": "2026-12-16T07:37:44.198180+00:00"
+    },
+    {
+      "day": 13,
+      "simulation_time": "2026-01-14T00:00:00",
+      "cumulative_events": 593,
+      "cumulative_llm_calls": 560,
+      "successful_calls": 555,
+      "failed_calls": 5,
+      "day_runtime_seconds": 507.99,
+      "completed_at": "2026-12-16T07:46:12.193662+00:00"
+    },
+    {
+      "day": 14,
+      "simulation_time": "2026-01-15T00:00:00",
+      "cumulative_events": 657,
+      "cumulative_llm_calls": 622,
+      "successful_calls": 616,
+      "failed_calls": 6,
+      "day_runtime_seconds": 681.18,
+      "completed_at": "2026-12-16T07:57:33.377536+00:00"
+    },
+    {
+      "day": 15,
+      "simulation_time": "2026-01-16T00:00:00",
+      "cumulative_events": 689,
+      "cumulative_llm_calls": 646,
+      "successful_calls": 640,
+      "failed_calls": 6,
+      "day_runtime_seconds": 234.84,
+      "completed_at": "2026-12-16T08:01:28.226655+00:00"
+    },
+    {
+      "day": 16,
+      "simulation_time": "2026-01-17T00:00:00",
+      "cumulative_events": 736,
+      "cumulative_llm_calls": 697,
+      "successful_calls": 691,
+      "failed_calls": 6,
+      "day_runtime_seconds": 567.97,
+      "completed_at": "2026-12-16T08:10:56.204002+00:00"
+    },
+    {
+      "day": 17,
+      "simulation_time": "2026-01-18T00:00:00",
+      "cumulative_events": 786,
+      "cumulative_llm_calls": 747,
+      "successful_calls": 741,
+      "failed_calls": 6,
+      "day_runtime_seconds": 662.98,
+      "completed_at": "2026-12-16T08:21:59.191137+00:00"
+    },
+    {
+      "day": 18,
+      "simulation_time": "2026-01-19T00:00:00",
+      "cumulative_events": 827,
+      "cumulative_llm_calls": 777,
+      "successful_calls": 769,
+      "failed_calls": 8,
+      "day_runtime_seconds": 392.11,
+      "completed_at": "2026-12-16T08:28:31.308728+00:00"
+    },
+    {
+      "day": 19,
+      "simulation_time": "2026-01-20T00:00:00",
+      "cumulative_events": 886,
+      "cumulative_llm_calls": 833,
+      "successful_calls": 825,
+      "failed_calls": 8,
+      "day_runtime_seconds": 521.02,
+      "completed_at": "2026-12-16T08:37:12.334716+00:00"
+    },
+    {
+      "day": 20,
+      "simulation_time": "2026-01-21T00:00:00",
+      "cumulative_events": 914,
+      "cumulative_llm_calls": 858,
+      "successful_calls": 850,
+      "failed_calls": 8,
+      "day_runtime_seconds": 368.31,
+      "completed_at": "2026-12-16T08:43:20.655730+00:00"
+    },
+    {
+      "day": 21,
+      "simulation_time": "2026-01-22T00:00:00",
+      "cumulative_events": 955,
+      "cumulative_llm_calls": 894,
+      "successful_calls": 885,
+      "failed_calls": 9,
+      "day_runtime_seconds": 469.23,
+      "completed_at": "2026-12-16T08:51:09.894967+00:00"
+    },
+    {
+      "day": 22,
+      "simulation_time": "2026-01-23T00:00:00",
+      "cumulative_events": 996,
+      "cumulative_llm_calls": 934,
+      "successful_calls": 925,
+      "failed_calls": 9,
+      "day_runtime_seconds": 466.96,
+      "completed_at": "2026-12-16T08:58:56.860379+00:00"
+    },
+    {
+      "day": 23,
+      "simulation_time": "2026-01-24T00:00:00",
+      "cumulative_events": 1043,
+      "cumulative_llm_calls": 980,
+      "successful_calls": 971,
+      "failed_calls": 9,
+      "day_runtime_seconds": 434.76,
+      "completed_at": "2026-12-16T09:06:11.631626+00:00"
+    },
+    {
+      "day": 24,
+      "simulation_time": "2026-01-25T00:00:00",
+      "cumulative_events": 1082,
+      "cumulative_llm_calls": 1013,
+      "successful_calls": 1004,
+      "failed_calls": 9,
+      "day_runtime_seconds": 293.84,
+      "completed_at": "2026-12-16T09:11:05.486033+00:00"
+    },
+    {
+      "day": 25,
+      "simulation_time": "2026-01-26T00:00:00",
+      "cumulative_events": 1124,
+      "cumulative_llm_calls": 1050,
+      "successful_calls": 1041,
+      "failed_calls": 9,
+      "day_runtime_seconds": 557.95,
+      "completed_at": "2026-12-16T09:20:23.449941+00:00"
+    },
+    {
+      "day": 26,
+      "simulation_time": "2026-01-27T00:00:00",
+      "cumulative_events": 1160,
+      "cumulative_llm_calls": 1081,
+      "successful_calls": 1072,
+      "failed_calls": 9,
+      "day_runtime_seconds": 448.93,
+      "completed_at": "2026-12-16T09:27:52.390017+00:00"
+    },
+    {
+      "day": 27,
+      "simulation_time": "2026-01-28T00:00:00",
+      "cumulative_events": 1222,
+      "cumulative_llm_calls": 1136,
+      "successful_calls": 1124,
+      "failed_calls": 12,
+      "day_runtime_seconds": 854.73,
+      "completed_at": "2026-12-16T09:42:07.134978+00:00"
+    },
+    {
+      "day": 28,
+      "simulation_time": "2026-01-29T00:00:00",
+      "cumulative_events": 1280,
+      "cumulative_llm_calls": 1186,
+      "successful_calls": 1172,
+      "failed_calls": 14,
+      "day_runtime_seconds": 695.36,
+      "completed_at": "2026-12-16T09:53:42.497868+00:00"
+    },
+    {
+      "day": 29,
+      "simulation_time": "2026-01-30T00:00:00",
+      "cumulative_events": 1328,
+      "cumulative_llm_calls": 1224,
+      "successful_calls": 1210,
+      "failed_calls": 14,
+      "day_runtime_seconds": 550.29,
+      "completed_at": "2026-12-16T10:02:52.795177+00:00"
+    },
+    {
+      "day": 30,
+      "simulation_time": "2026-01-31T00:00:00",
+      "cumulative_events": 1395,
+      "cumulative_llm_calls": 1288,
+      "successful_calls": 1273,
+      "failed_calls": 15,
+      "day_runtime_seconds": 1019.44,
+      "completed_at": "2026-12-16T10:19:52.241287+00:00"
+    }
+  ],
+  "updated_at": "2026-12-16T10:19:52.257528+00:00"
+}

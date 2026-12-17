@@ -1,0 +1,6 @@
+# Dependencies for reproducing the HH-COMM-001 descriptive analysis.
+numpy==2.4.6
+pandas==3.1.0
+matplotlib==3.11.2
+networkx==3.6.1
+vaderSentiment==3.3.2
